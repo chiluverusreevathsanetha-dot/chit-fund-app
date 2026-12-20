@@ -1,0 +1,30 @@
+export const APP_ROUTES = {
+  DASHBOARD: '/',
+  MEMBERS: '/members',
+  CHIT_GROUPS: '/chit-groups',
+  MONTHLY_COLLECTIONS: '/collections',
+  INITIAL_PAYMENTS: '/initial-payments',
+  AUCTIONS_RECIPIENTS: '/auctions',
+  PAYOUTS: '/payouts',
+  NOTIFICATIONS: '/notifications',
+  REPORTS: '/reports',
+  TRANSACTIONS: '/transactions',
+  AUDIT_LOGS: '/audit-logs',
+  SETTINGS: '/settings',
+  LOGIN: '/login',
+};
+
+export const NAV_ITEMS = [
+  { key: 'dashboard', label: 'Dashboard', path: APP_ROUTES.DASHBOARD },
+  { key: 'members', label: 'Members', path: APP_ROUTES.MEMBERS },
+  { key: 'chit-groups', label: 'Chit Groups', path: APP_ROUTES.CHIT_GROUPS },
+  { key: 'collections', label: 'Monthly Collections', path: APP_ROUTES.MONTHLY_COLLECTIONS },
+  { key: 'initial-payments', label: 'Initial Payments', path: APP_ROUTES.INITIAL_PAYMENTS },
+  { key: 'auctions', label: 'Auctions & Recipients', path: APP_ROUTES.AUCTIONS_RECIPIENTS },
+  { key: 'payouts', label: 'Payouts', path: APP_ROUTES.PAYOUTS },
+  { key: 'notifications', label: 'Notifications', path: APP_ROUTES.NOTIFICATIONS },
+  { key: 'reports', label: 'Reports', path: APP_ROUTES.REPORTS },
+  { key: 'transactions', label: 'Transactions', path: APP_ROUTES.TRANSACTIONS },
+  { key: 'audit-logs', label: 'Audit Logs', path: APP_ROUTES.AUDIT_LOGS },
+  { key: 'settings', label: 'Settings', path: APP_ROUTES.SETTINGS },
+];
