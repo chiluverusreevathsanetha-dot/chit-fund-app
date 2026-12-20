@@ -1,0 +1,491 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownLeft,
+  Bell,
+  Clock,
+  Eye,
+  MoreHorizontal,
+  Plus,
+  Send,
+  Wallet,
+} from 'lucide-react';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  DataTable,
+  Dropdown,
+  EmptyState,
+  MetricCard,
+  StatusBadge,
+  useToast,
+} from '../components/ui';
+import { CollectionAnalyticsChart } from '../components/dashboard/CollectionAnalyticsChart';
+import { RecordPaymentModal } from '../components/dashboard/RecordPaymentModal';
+import { SendReminderModal } from '../components/dashboard/SendReminderModal';
+import { TransactionDetailDrawer } from '../components/dashboard/TransactionDetailDrawer';
+import { PayoutPreviewDrawer } from '../components/dashboard/PayoutPreviewDrawer';
+import { useDashboardData } from '../data/DashboardContext';
+import {
+  cn,
+  formatCurrency,
+  formatDate,
+  formatRelativeTime,
+  formatShortDate,
+} from '../utils/formatters';
+
+const DUE_PRIORITY = {
+  overdue: 0,
+  partial: 1,
+  upcoming: 2,
+};
+
+const ACTIVITY_ICON = {
+  payment: ArrowDownLeft,
+  payout: Wallet,
+  reminder: Send,
+};
+
+export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
+  const { addToast } = useToast();
+  const {
+    analyticsSeries,
+    activities,
+    allocations,
+    metrics,
+    openSchedules,
+    payouts,
+    queueMockReminder,
+    recordPayment,
+    schedules,
+    transactions,
+  } = useDashboardData();
+
+  const [txnFilter, setTxnFilter] = useState('all');
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [paymentScheduleId, setPaymentScheduleId] = useState('');
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const [reminderScheduleId, setReminderScheduleId] = useState('');
+  const [activeTransaction, setActiveTransaction] = useState(null);
+  const [payoutDrawerOpen, setPayoutDrawerOpen] = useState(false);
+
+  // Respond to global topbar search selection
+  useEffect(() => {
+    if (!selectedSearchItem) return;
+    if (selectedSearchItem.type === 'transaction') {
+      setActiveTransaction(selectedSearchItem.payload);
+      onClearSearchSelection?.();
+    } else if (selectedSearchItem.type === 'schedule') {
+      setPaymentScheduleId(selectedSearchItem.payload.id);
+      setPaymentModalOpen(true);
+      onClearSearchSelection?.();
+    }
+  }, [onClearSearchSelection, selectedSearchItem]);
+
+  const sortedOpenDues = useMemo(() => {
+    return [...openSchedules].sort((a, b) => {
+      const pDiff = (DUE_PRIORITY[a.status] ?? 9) - (DUE_PRIORITY[b.status] ?? 9);
+      if (pDiff !== 0) return pDiff;
+      return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+    });
+  }, [openSchedules]);
+
+  const filteredTransactions = useMemo(() => {
+    if (txnFilter === 'all') return transactions;
+    return transactions.filter((txn) => txn.status === txnFilter);
+  }, [transactions, txnFilter]);
+
+  function openRecordPaymentFor(scheduleId = '') {
+    setPaymentScheduleId(scheduleId);
+    setPaymentModalOpen(true);
+  }
+
+  function openReminderFor(scheduleId = '') {
+    setReminderScheduleId(scheduleId);
+    setReminderModalOpen(true);
+  }
+
+  const transactionColumns = [
+    {
+      key: 'receiptNumber',
+      header: 'Receipt',
+      cellClassName: 'whitespace-nowrap',
+      render: (row) => (
+        <span className="font-mono text-xs font-medium text-ink-primary whitespace-nowrap">
+          {row.receiptNumber}
+        </span>
+      ),
+    },
+    {
+      key: 'memberName',
+      header: 'Member & group',
+      render: (row) => (
+        <div>
+          <p className="whitespace-nowrap text-[13px] font-medium text-ink-primary">
+            {row.memberName}
+          </p>
+          <p className="whitespace-nowrap text-xs text-ink-secondary">
+            {row.groupName} · Cycle {row.cycleNumber}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'receivedAt',
+      header: 'Date',
+      cellClassName: 'whitespace-nowrap',
+      render: (row) => (
+        <span className="whitespace-nowrap text-ink-secondary">{formatDate(row.receivedAt)}</span>
+      ),
+    },
+    {
+      key: 'paymentMethod',
+      header: 'Method',
+      cellClassName: 'whitespace-nowrap',
+      render: (row) => (
+        <span className="whitespace-nowrap text-ink-primary">{row.paymentMethod}</span>
+      ),
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      cellClassName: 'whitespace-nowrap',
+      render: (row) => (
+        <span className="whitespace-nowrap font-semibold text-ink-primary tabular-nums">
+          {formatCurrency(row.amount)}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cellClassName: 'whitespace-nowrap',
+      render: (row) => <StatusBadge status={row.status} />,
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      align: 'right',
+      render: (row) => {
+        const matchingOpen = openSchedules.find(
+          (s) =>
+            s.memberId === row.memberId &&
+            s.groupId === row.groupId &&
+            s.cycleNumber === row.cycleNumber
+        );
+
+        const items = [
+          {
+            key: 'details',
+            label: 'View ledger details',
+            icon: Eye,
+            onClick: () => setActiveTransaction(row),
+          },
+          {
+            key: 'mock-receipt',
+            label: 'Log receipt notice (mock)',
+            icon: Send,
+            onClick: () =>
+              addToast({
+                title: `Receipt ${row.receiptNumber} preview logged`,
+                description: `Mock notification logged for ${row.memberName}. Live delivery starts in Phase 9.`,
+                variant: 'info',
+              }),
+          },
+        ];
+
+        if (matchingOpen) {
+          items.push({ type: 'divider' });
+          items.push({
+            key: 'follow-up',
+            label: `Record balance (${formatCurrency(matchingOpen.remainingAmount)})`,
+            icon: Plus,
+            onClick: () => openRecordPaymentFor(matchingOpen.id),
+          });
+        }
+
+        return (
+          <Dropdown
+            align="right"
+            widthClass="w-56"
+            trigger={
+              <button
+                type="button"
+                aria-label={`Actions for ${row.receiptNumber}`}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-control border border-transparent text-ink-secondary transition-colors hover:border-border hover:bg-canvas hover:text-ink-primary"
+              >
+                <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
+              </button>
+            }
+            items={items}
+          />
+        );
+      },
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Page Title & Quick Actions */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-ink-primary">
+            Operations overview
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            December 2026 cycle · {metrics.activeGroupCount} active chit groups under administration
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            variant="secondary"
+            leftIcon={Wallet}
+            onClick={() => setPayoutDrawerOpen(true)}
+          >
+            Pending payouts ({metrics.pendingPayoutCount})
+          </Button>
+          <Button
+            variant="secondary"
+            leftIcon={Bell}
+            onClick={() => openReminderFor('')}
+          >
+            Queue reminder
+          </Button>
+          <Button
+            variant="primary"
+            leftIcon={Plus}
+            onClick={() => openRecordPaymentFor('')}
+          >
+            Record payment
+          </Button>
+        </div>
+      </div>
+
+      {/* Four Financial Metric Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          label="Collected this month"
+          value={formatCurrency(metrics.collectedThisMonth)}
+          comparison={metrics.collectedComparison}
+          tone={metrics.collectedTone}
+        />
+        <MetricCard
+          label="Outstanding dues"
+          value={formatCurrency(metrics.outstandingDues)}
+          comparison={metrics.outstandingComparison}
+          tone={metrics.outstandingTone}
+        />
+        <MetricCard
+          label="Active chit groups"
+          value={String(metrics.activeGroupCount)}
+          comparison={metrics.activeGroupComparison}
+          tone="neutral"
+        />
+        <MetricCard
+          label="Pending payouts"
+          value={formatCurrency(metrics.pendingPayoutAmount)}
+          comparison={metrics.pendingPayoutComparison}
+          tone="warning"
+          onClick={() => setPayoutDrawerOpen(true)}
+        />
+      </div>
+
+      {/* Analytics + Upcoming Due Dates */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <div className="xl:col-span-8">
+          <CollectionAnalyticsChart data={analyticsSeries} />
+        </div>
+
+        <div className="xl:col-span-4">
+          <Card className="flex h-full flex-col">
+            <CardHeader
+              action={
+                <span className="font-mono text-xs font-medium text-ink-secondary tabular-nums">
+                  {sortedOpenDues.length} open
+                </span>
+              }
+            >
+              <CardTitle>Upcoming due dates</CardTitle>
+              <CardDescription>Open member installments sorted by urgency</CardDescription>
+            </CardHeader>
+
+            <CardContent className="flex-1 p-0">
+              {sortedOpenDues.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState
+                    icon={Clock}
+                    title="All installments settled"
+                    description="No overdue or upcoming open installments remain for this cycle."
+                  />
+                </div>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {sortedOpenDues.map((due) => (
+                    <li key={due.id} className="px-5 py-3.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-ink-primary">
+                            {due.memberName}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs text-ink-secondary">
+                            {due.groupName} · Cycle {due.cycleNumber}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="text-sm font-semibold text-ink-primary tabular-nums">
+                            {formatCurrency(due.remainingAmount)}
+                          </p>
+                          <div className="mt-1 flex justify-end">
+                            <StatusBadge status={due.status} />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-ink-secondary">
+                          Due {formatShortDate(due.dueDate)}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => openReminderFor(due.id)}
+                          >
+                            Remind
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => openRecordPaymentFor(due.id)}
+                          >
+                            Record
+                          </Button>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Recent Transactions + Recent Activity */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <div className="xl:col-span-8">
+          <Card>
+            <CardHeader
+              action={
+                <div className="inline-flex rounded-control border border-border bg-canvas p-0.5">
+                  {[
+                    { id: 'all', label: 'All' },
+                    { id: 'completed', label: 'Completed' },
+                    { id: 'partial', label: 'Partial' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTxnFilter(tab.id)}
+                      className={cn(
+                        'rounded-[6px] px-2.5 py-1 text-xs font-medium transition-colors duration-150',
+                        txnFilter === tab.id
+                          ? 'bg-surface text-ink-primary shadow-card'
+                          : 'text-ink-secondary hover:text-ink-primary'
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            >
+              <CardTitle>Recent transactions</CardTitle>
+              <CardDescription>
+                Immutable payment receipts linked to installment allocations · Click a row to inspect
+              </CardDescription>
+            </CardHeader>
+
+            <DataTable
+              columns={transactionColumns}
+              data={filteredTransactions}
+              selectedId={activeTransaction?.id}
+              onRowClick={(row) => setActiveTransaction(row)}
+              emptyTitle="No transactions in this filter"
+              emptyDescription="Try switching back to All or record a new payment."
+            />
+          </Card>
+        </div>
+
+        <div className="xl:col-span-4">
+          <Card className="h-full">
+            <CardHeader>
+              <CardTitle>Recent activity</CardTitle>
+              <CardDescription>Latest admin ledger and reminder actions</CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <ul className="divide-y divide-border">
+                {activities.slice(0, 6).map((act) => {
+                  const Icon = ACTIVITY_ICON[act.type] || Clock;
+                  return (
+                    <li key={act.id} className="flex items-start gap-3 px-5 py-3.5">
+                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-control border border-border bg-canvas text-ink-secondary">
+                        <Icon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-medium leading-5 text-ink-primary">
+                          {act.title}
+                        </p>
+                        <p className="mt-0.5 text-xs leading-4 text-ink-secondary">{act.detail}</p>
+                        <p className="mt-1 text-[11px] text-ink-secondary">
+                          {act.actor} · {formatRelativeTime(act.timestamp)}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Interactive Modals & Drawers */}
+      <RecordPaymentModal
+        open={paymentModalOpen}
+        onClose={() => setPaymentModalOpen(false)}
+        openSchedules={openSchedules}
+        initialScheduleId={paymentScheduleId}
+        onSubmitPayment={recordPayment}
+      />
+
+      <SendReminderModal
+        open={reminderModalOpen}
+        onClose={() => setReminderModalOpen(false)}
+        openSchedules={openSchedules}
+        initialScheduleId={reminderScheduleId}
+        onQueueReminder={queueMockReminder}
+      />
+
+      <TransactionDetailDrawer
+        open={Boolean(activeTransaction)}
+        onClose={() => setActiveTransaction(null)}
+        transaction={activeTransaction}
+        allocations={allocations}
+        schedules={schedules}
+        onRecordFollowUp={(scheduleId) => openRecordPaymentFor(scheduleId)}
+      />
+
+      <PayoutPreviewDrawer
+        open={payoutDrawerOpen}
+        onClose={() => setPayoutDrawerOpen(false)}
+        payouts={payouts}
+      />
+    </div>
+  );
+}

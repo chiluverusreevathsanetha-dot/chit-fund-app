@@ -1,6 +1,15 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootPosix = __dirname.replace(/\\/g, '/');
+
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{js,jsx}'],
+  content: [
+    `${rootPosix}/index.html`,
+    `${rootPosix}/src/**/*.{js,jsx}`,
+  ],
   theme: {
     extend: {
       colors: {
