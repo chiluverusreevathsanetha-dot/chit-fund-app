@@ -7,23 +7,11 @@ import { AdminLayout } from './layouts/AdminLayout';
 import { DashboardPage } from './pages/DashboardPage';
 import { MembersPage } from './pages/MembersPage';
 import { ChitGroupsPage } from './pages/ChitGroupsPage';
+import { CollectionsPage } from './pages/CollectionsPage';
+import { InitialPaymentsPage } from './pages/InitialPaymentsPage';
 import { PlannedRoutePage } from './pages/PlannedRoutePage';
 
 const PLANNED_MODULES = [
-  {
-    path: APP_ROUTES.MONTHLY_COLLECTIONS,
-    title: 'Monthly Collections',
-    phaseLabel: 'Scheduled for Phase 4',
-    summary:
-      'Automated installment schedules, partial payment tracking, multi-obligation allocations, overdue flags, and printable receipts will be implemented in Phase 4.',
-  },
-  {
-    path: APP_ROUTES.INITIAL_PAYMENTS,
-    title: 'Initial Payments',
-    phaseLabel: 'Scheduled for Phase 4',
-    summary:
-      'Configurable optional/mandatory initial payments with refundable, adjustable, separate-charge, and first-installment accounting treatments will be implemented in Phase 4.',
-  },
   {
     path: APP_ROUTES.AUCTIONS_RECIPIENTS,
     title: 'Auctions & Recipients',
@@ -130,6 +118,8 @@ function AppShell() {
             />
           }
         />
+        <Route path={APP_ROUTES.MONTHLY_COLLECTIONS} element={<CollectionsPage />} />
+        <Route path={APP_ROUTES.INITIAL_PAYMENTS} element={<InitialPaymentsPage />} />
         {PLANNED_MODULES.map((mod) => (
           <Route
             key={mod.path}

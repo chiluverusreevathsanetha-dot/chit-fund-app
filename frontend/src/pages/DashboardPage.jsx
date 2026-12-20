@@ -24,10 +24,12 @@ import {
   useToast,
 } from '../components/ui';
 import { CollectionAnalyticsChart } from '../components/dashboard/CollectionAnalyticsChart';
-import { RecordPaymentModal } from '../components/dashboard/RecordPaymentModal';
 import { SendReminderModal } from '../components/dashboard/SendReminderModal';
-import { TransactionDetailDrawer } from '../components/dashboard/TransactionDetailDrawer';
 import { PayoutPreviewDrawer } from '../components/dashboard/PayoutPreviewDrawer';
+import { RecordPaymentModal } from '../components/collections/RecordPaymentModal';
+import { TransactionDetailDrawer } from '../components/collections/TransactionDetailDrawer';
+import { ReceiptModal } from '../components/collections/ReceiptModal';
+import { ReversePaymentModal } from '../components/collections/ReversePaymentModal';
 import { useDashboardData } from '../data/DashboardContext';
 import {
   cn,
@@ -40,7 +42,8 @@ import {
 const DUE_PRIORITY = {
   overdue: 0,
   partial: 1,
-  upcoming: 2,
+  pending: 2,
+  upcoming: 3,
 };
 
 const ACTIVITY_ICON = {
@@ -55,12 +58,16 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
     analyticsSeries,
     activities,
     allocations,
+    allObligations,
+    isReversed,
     metrics,
+    openObligations,
     openSchedules,
     payouts,
     queueMockReminder,
     recordPayment,
-    schedules,
+    referenceDate,
+    reverseTransaction,
     transactions,
   } = useDashboardData();
 
@@ -69,14 +76,21 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
   const [paymentScheduleId, setPaymentScheduleId] = useState('');
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
   const [reminderScheduleId, setReminderScheduleId] = useState('');
-  const [activeTransaction, setActiveTransaction] = useState(null);
+  const [activeTransactionId, setActiveTransactionId] = useState(null);
+  const [receiptTransaction, setReceiptTransaction] = useState(null);
+  const [reversalTransaction, setReversalTransaction] = useState(null);
   const [payoutDrawerOpen, setPayoutDrawerOpen] = useState(false);
+
+  const activeTransaction = useMemo(
+    () => transactions.find((t) => t.id === activeTransactionId) || null,
+    [activeTransactionId, transactions]
+  );
 
   // Respond to global topbar search selection
   useEffect(() => {
     if (!selectedSearchItem) return;
     if (selectedSearchItem.type === 'transaction') {
-      setActiveTransaction(selectedSearchItem.payload);
+      setActiveTransactionId(selectedSearchItem.payload.id);
       onClearSearchSelection?.();
     } else if (selectedSearchItem.type === 'schedule') {
       setPaymentScheduleId(selectedSearchItem.payload.id);
@@ -86,17 +100,24 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
   }, [onClearSearchSelection, selectedSearchItem]);
 
   const sortedOpenDues = useMemo(() => {
-    return [...openSchedules].sort((a, b) => {
-      const pDiff = (DUE_PRIORITY[a.status] ?? 9) - (DUE_PRIORITY[b.status] ?? 9);
-      if (pDiff !== 0) return pDiff;
-      return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
-    });
+    return openSchedules
+      .filter((s) => s.dueDate <= '2026-12-31')
+      .sort((a, b) => {
+        const pDiff = (DUE_PRIORITY[a.status] ?? 9) - (DUE_PRIORITY[b.status] ?? 9);
+        if (pDiff !== 0) return pDiff;
+        return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+      });
   }, [openSchedules]);
 
   const filteredTransactions = useMemo(() => {
-    if (txnFilter === 'all') return transactions;
-    return transactions.filter((txn) => txn.status === txnFilter);
-  }, [transactions, txnFilter]);
+    if (txnFilter === 'all') return transactions.slice(0, 8);
+    if (txnFilter === 'reversed') {
+      return transactions.filter((txn) => txn.transactionType === 'reversal' || isReversed(txn.id));
+    }
+    return transactions.filter(
+      (txn) => txn.status === txnFilter && !isReversed(txn.id) && txn.transactionType === 'receipt'
+    );
+  }, [isReversed, transactions, txnFilter]);
 
   function openRecordPaymentFor(scheduleId = '') {
     setPaymentScheduleId(scheduleId);
@@ -128,7 +149,8 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
             {row.memberName}
           </p>
           <p className="whitespace-nowrap text-xs text-ink-secondary">
-            {row.groupName} · Cycle {row.cycleNumber}
+            {row.groupName}
+            {row.cycleNumber ? ` · Cycle ${row.cycleNumber}` : ' · Initial payment'}
           </p>
         </div>
       ),
@@ -156,6 +178,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
       cellClassName: 'whitespace-nowrap',
       render: (row) => (
         <span className="whitespace-nowrap font-semibold text-ink-primary tabular-nums">
+          {row.transactionType === 'reversal' ? '-' : ''}
           {formatCurrency(row.amount)}
         </span>
       ),
@@ -164,7 +187,11 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
       key: 'status',
       header: 'Status',
       cellClassName: 'whitespace-nowrap',
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => (
+        <StatusBadge
+          status={row.transactionType === 'reversal' || isReversed(row.id) ? 'reversed' : row.status}
+        />
+      ),
     },
     {
       key: 'actions',
@@ -183,7 +210,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
             key: 'details',
             label: 'View ledger details',
             icon: Eye,
-            onClick: () => setActiveTransaction(row),
+            onClick: () => setActiveTransactionId(row.id),
           },
           {
             key: 'mock-receipt',
@@ -415,7 +442,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
               columns={transactionColumns}
               data={filteredTransactions}
               selectedId={activeTransaction?.id}
-              onRowClick={(row) => setActiveTransaction(row)}
+              onRowClick={(row) => setActiveTransactionId(row.id)}
               emptyTitle="No transactions in this filter"
               emptyDescription="Try switching back to All or record a new payment."
             />
@@ -459,9 +486,12 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
       <RecordPaymentModal
         open={paymentModalOpen}
         onClose={() => setPaymentModalOpen(false)}
-        openSchedules={openSchedules}
-        initialScheduleId={paymentScheduleId}
+        openObligations={openObligations}
+        initialObligationId={paymentScheduleId}
+        referenceDate={referenceDate}
+        existingTransactions={transactions}
         onSubmitPayment={recordPayment}
+        onViewReceipt={(txn) => setReceiptTransaction(txn)}
       />
 
       <SendReminderModal
@@ -474,11 +504,32 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
 
       <TransactionDetailDrawer
         open={Boolean(activeTransaction)}
-        onClose={() => setActiveTransaction(null)}
+        onClose={() => setActiveTransactionId(null)}
         transaction={activeTransaction}
+        transactions={transactions}
         allocations={allocations}
-        schedules={schedules}
+        obligations={allObligations}
         onRecordFollowUp={(scheduleId) => openRecordPaymentFor(scheduleId)}
+        onOpenReceipt={(txn) => setReceiptTransaction(txn)}
+        onOpenReversal={(txn) => setReversalTransaction(txn)}
+      />
+
+      <ReceiptModal
+        open={Boolean(receiptTransaction)}
+        onClose={() => setReceiptTransaction(null)}
+        transaction={receiptTransaction}
+        allocations={allocations}
+        obligations={allObligations}
+        isReversed={receiptTransaction ? isReversed(receiptTransaction.id) : false}
+      />
+
+      <ReversePaymentModal
+        open={Boolean(reversalTransaction)}
+        onClose={() => setReversalTransaction(null)}
+        transaction={reversalTransaction}
+        allocations={allocations}
+        obligations={allObligations}
+        onConfirmReversal={reverseTransaction}
       />
 
       <PayoutPreviewDrawer

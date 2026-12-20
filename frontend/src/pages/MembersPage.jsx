@@ -64,7 +64,8 @@ export function MembersPage({
     groups,
     enrollments,
     transactions,
-    schedules,
+    allObligations,
+    isReversed,
     createMember,
     updateMember,
     toggleMemberStatus,
@@ -563,9 +564,10 @@ export function MembersPage({
         }
         memberSchedules={
           detailMember
-            ? schedules.filter((s) => s.memberId === detailMember.id)
+            ? allObligations.filter((s) => s.memberId === detailMember.id)
             : []
         }
+        isReversed={isReversed}
         onEdit={(mem) => {
           setEditingMember(mem);
           setFormOpen(true);

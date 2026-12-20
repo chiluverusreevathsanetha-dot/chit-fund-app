@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
+  APP_REFERENCE_DATE,
   BASELINE_ANALYTICS_HISTORY,
   DECEMBER_EXPECTED_TOTAL,
   DECEMBER_SEED_PRIOR_COLLECTED,
@@ -8,6 +9,7 @@ import {
   INITIAL_ALLOCATIONS,
   INITIAL_ENROLLMENTS,
   INITIAL_GROUPS,
+  INITIAL_INITIAL_OBLIGATIONS,
   INITIAL_INSTALLMENT_SCHEDULES,
   INITIAL_MEMBERS,
   INITIAL_NOTIFICATIONS,
@@ -24,6 +26,17 @@ import {
   validateGroupStep5,
   validateMemberForm,
 } from '../domain/memberGroupValidation';
+import {
+  applyFutureScheduleUpdate,
+  createCompensatingReversal,
+  fromPaise,
+  getReversalForTransaction,
+  hydrateObligation,
+  previewInitialPaymentObligations,
+  previewInstallmentSchedules,
+  processPaymentTransaction,
+  toPaise,
+} from '../domain/financialLedger';
 import { formatCurrency } from '../utils/formatters';
 
 const DashboardContext = createContext(null);
@@ -33,20 +46,93 @@ export function DashboardProvider({ children }) {
   const [members, setMembers] = useState(INITIAL_MEMBERS);
   const [groups, setGroups] = useState(INITIAL_GROUPS);
   const [enrollments, setEnrollments] = useState(INITIAL_ENROLLMENTS);
-  const [schedules, setSchedules] = useState(INITIAL_INSTALLMENT_SCHEDULES);
+  const [rawSchedules, setRawSchedules] = useState(INITIAL_INSTALLMENT_SCHEDULES);
+  const [rawInitialObligations, setRawInitialObligations] = useState(INITIAL_INITIAL_OBLIGATIONS);
   const [transactions, setTransactions] = useState(INITIAL_TRANSACTIONS);
   const [allocations, setAllocations] = useState(INITIAL_ALLOCATIONS);
   const [payouts] = useState(INITIAL_PAYOUTS);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [activities, setActivities] = useState(INITIAL_ACTIVITIES);
 
-  // Derived financial metrics — never hardcoded
-  const metrics = useMemo(() => {
-    const decemberTransactionSum = transactions
-      .filter((t) => t.receivedAt.startsWith('2026-12') && t.transactionType === 'receipt')
-      .reduce((sum, t) => sum + t.amount, 0);
+  // Ref-based idempotency key store to guard against double-submit / stale closure races
+  const processedIdempotencyKeysRef = useRef(
+    new Set(INITIAL_TRANSACTIONS.map((t) => t.idempotencyKey).filter(Boolean))
+  );
+  // Mirror latest transactions/allocations in refs so rapid double-clicks cannot bypass invariants
+  const transactionsRef = useRef(transactions);
+  transactionsRef.current = transactions;
+  const allocationsRef = useRef(allocations);
+  allocationsRef.current = allocations;
+  const rawSchedulesRef = useRef(rawSchedules);
+  rawSchedulesRef.current = rawSchedules;
+  const rawInitialRef = useRef(rawInitialObligations);
+  rawInitialRef.current = rawInitialObligations;
 
-    const collectedThisMonth = DECEMBER_SEED_PRIOR_COLLECTED + decemberTransactionSum;
+  // Hydrate all InstallmentSchedules & InitialPaymentObligations purely from allocations
+  const schedules = useMemo(
+    () =>
+      rawSchedules.map((sch) => {
+        const hydrated = hydrateObligation(sch, allocations, APP_REFERENCE_DATE);
+        return {
+          ...hydrated,
+          remainingAmount: hydrated.remainingBalance, // backward-compatible alias
+        };
+      }),
+    [allocations, rawSchedules]
+  );
+
+  const initialObligations = useMemo(
+    () =>
+      rawInitialObligations.map((ob) => {
+        const hydrated = hydrateObligation(ob, allocations, APP_REFERENCE_DATE);
+        return {
+          ...hydrated,
+          remainingAmount: hydrated.remainingBalance,
+        };
+      }),
+    [allocations, rawInitialObligations]
+  );
+
+  const allObligations = useMemo(
+    () => [...schedules, ...initialObligations],
+    [initialObligations, schedules]
+  );
+
+  const openSchedules = useMemo(
+    () => schedules.filter((s) => s.remainingBalance > 0),
+    [schedules]
+  );
+
+  const openObligations = useMemo(
+    () => allObligations.filter((o) => o.remainingBalance > 0),
+    [allObligations]
+  );
+
+  // Derived financial metrics — never hardcoded; net receipts minus reversals
+  const metrics = useMemo(() => {
+    const decemberNetPaise = transactions
+      .filter((t) => {
+        const dateStr = t.paymentDate || t.receivedAt?.slice(0, 10) || '';
+        return dateStr.startsWith('2026-12');
+      })
+      .reduce((sum, t) => {
+        if (t.transactionType === 'receipt') {
+          return sum + toPaise(t.amount);
+        }
+        if (t.transactionType === 'reversal') {
+          // Only subtract if original receipt belonged to 2026-12
+          const orig = transactions.find((x) => x.id === t.reversedTransactionId);
+          const origDate = orig?.paymentDate || orig?.receivedAt?.slice(0, 10) || '';
+          if (origDate.startsWith('2026-12')) {
+            return sum - toPaise(t.amount);
+          }
+        }
+        return sum;
+      }, 0);
+
+    const collectedThisMonth = fromPaise(
+      toPaise(DECEMBER_SEED_PRIOR_COLLECTED) + decemberNetPaise
+    );
     const prevMonthCollected =
       BASELINE_ANALYTICS_HISTORY[BASELINE_ANALYTICS_HISTORY.length - 1].collected;
     const deltaPct = (
@@ -55,12 +141,14 @@ export function DashboardProvider({ children }) {
     ).toFixed(1);
     const deltaPrefix = Number(deltaPct) >= 0 ? '+' : '';
 
-    const openSchedules = schedules.filter((s) => s.expectedAmount - s.allocatedAmount > 0);
-    const outstandingDues = openSchedules.reduce(
-      (sum, s) => sum + (s.expectedAmount - s.allocatedAmount),
-      0
+    // Open dues for current & prior cycles (December & overdue)
+    const currentOpen = schedules.filter(
+      (s) => s.remainingBalance > 0 && s.dueDate <= '2026-12-31'
     );
-    const overdueCount = openSchedules.filter((s) => s.status === 'overdue').length;
+    const outstandingDues = fromPaise(
+      currentOpen.reduce((sum, s) => sum + toPaise(s.remainingBalance), 0)
+    );
+    const overdueCount = currentOpen.filter((s) => s.status === 'overdue').length;
 
     const activeGroups = groups.filter((g) => g.status === 'active');
     const auctionCount = activeGroups.filter((g) => g.type === 'Auction').length;
@@ -74,7 +162,7 @@ export function DashboardProvider({ children }) {
       collectedComparison: `${deltaPrefix}${deltaPct}% vs Nov 2026`,
       collectedTone: Number(deltaPct) >= 0 ? 'success' : 'warning',
       outstandingDues,
-      outstandingComparison: `${openSchedules.length} open · ${overdueCount} overdue`,
+      outstandingComparison: `${currentOpen.length} open · ${overdueCount} overdue`,
       outstandingTone: overdueCount > 0 ? 'danger' : 'warning',
       activeGroupCount: activeGroups.length,
       activeGroupComparison: `${auctionCount} Auction · ${friendshipCount} Friendship`,
@@ -94,24 +182,15 @@ export function DashboardProvider({ children }) {
     return [...BASELINE_ANALYTICS_HISTORY, decemberPoint];
   }, [metrics.collectedThisMonth]);
 
-  const openSchedules = useMemo(
-    () =>
-      schedules
-        .map((s) => ({
-          ...s,
-          remainingAmount: Math.max(0, s.expectedAmount - s.allocatedAmount),
-        }))
-        .filter((s) => s.remainingAmount > 0),
-    [schedules]
-  );
-
   // Derived Member Directory Summary
   const memberMetrics = useMemo(() => {
     const activeCount = members.filter((m) => m.status === 'active').length;
     const inactiveCount = members.filter((m) => m.status === 'inactive').length;
     const multiGroupCount = members.filter((m) => {
       const groupIds = new Set(
-        enrollments.filter((e) => e.memberId === m.id && e.status === 'active').map((e) => e.groupId)
+        enrollments
+          .filter((e) => e.memberId === m.id && e.status === 'active')
+          .map((e) => e.groupId)
       );
       return groupIds.size > 1;
     }).length;
@@ -129,8 +208,7 @@ export function DashboardProvider({ children }) {
     (form) => {
       const errors = validateMemberForm(form, members, null);
       if (Object.keys(errors).length > 0) {
-        const firstErr = Object.values(errors)[0];
-        throw new Error(firstErr);
+        throw new Error(Object.values(errors)[0]);
       }
 
       const nextNum =
@@ -182,14 +260,11 @@ export function DashboardProvider({ children }) {
   const updateMember = useCallback(
     (memberId, form) => {
       const existing = members.find((m) => m.id === memberId);
-      if (!existing) {
-        throw new Error('Member record not found.');
-      }
+      if (!existing) throw new Error('Member record not found.');
 
       const errors = validateMemberForm(form, members, memberId);
       if (Object.keys(errors).length > 0) {
-        const firstErr = Object.values(errors)[0];
-        throw new Error(firstErr);
+        throw new Error(Object.values(errors)[0]);
       }
 
       const nowIso = new Date().toISOString();
@@ -218,12 +293,18 @@ export function DashboardProvider({ children }) {
       };
 
       setMembers((prev) => prev.map((m) => (m.id === memberId ? updated : m)));
-      // Keep display fields consistent on linked schedules and transactions
-      setSchedules((prev) =>
+      setRawSchedules((prev) =>
         prev.map((s) =>
           s.memberId === memberId
             ? { ...s, memberName: trimmedName, memberPhone: formattedPhone }
             : s
+        )
+      );
+      setRawInitialObligations((prev) =>
+        prev.map((o) =>
+          o.memberId === memberId
+            ? { ...o, memberName: trimmedName, memberPhone: formattedPhone }
+            : o
         )
       );
       setTransactions((prev) =>
@@ -250,9 +331,7 @@ export function DashboardProvider({ children }) {
   const toggleMemberStatus = useCallback(
     (memberId, targetStatus) => {
       const existing = members.find((m) => m.id === memberId);
-      if (!existing) {
-        throw new Error('Member record not found.');
-      }
+      if (!existing) throw new Error('Member record not found.');
       const nextStatus = targetStatus || (existing.status === 'active' ? 'inactive' : 'active');
       const nowIso = new Date().toISOString();
       const actionLabel =
@@ -282,7 +361,9 @@ export function DashboardProvider({ children }) {
       setActivities((prev) => [
         {
           id: `ACT-${Date.now()}`,
-          title: `${nextStatus === 'inactive' ? 'Member deactivated' : 'Member reactivated'} (${memberId})`,
+          title: `${
+            nextStatus === 'inactive' ? 'Member deactivated' : 'Member reactivated'
+          } (${memberId})`,
           detail: `${existing.fullName} · Historical records retained`,
           actor: admin.name,
           timestamp: nowIso,
@@ -330,6 +411,7 @@ export function DashboardProvider({ children }) {
         currentCycle: 1,
         totalCycles,
         dueDay: Number(draft.dueDay),
+        timezone: draft.timezone || 'Asia/Kolkata',
         status: draft.status || 'active',
         initialPaymentConfig: {
           mode: draft.initialPaymentConfig.mode,
@@ -393,9 +475,7 @@ export function DashboardProvider({ children }) {
   const updateGroup = useCallback(
     (groupId, draft) => {
       const existing = groups.find((g) => g.id === groupId);
-      if (!existing) {
-        throw new Error('Chit group not found.');
-      }
+      if (!existing) throw new Error('Chit group not found.');
 
       const stepErrors = {
         ...validateGroupStep1(draft, groups, groupId),
@@ -459,17 +539,18 @@ export function DashboardProvider({ children }) {
         return [...others, ...nextForGroup];
       });
 
-      setSchedules((prev) =>
+      // Historical schedules keep their original amounts & due dates; only update display groupName
+      setRawSchedules((prev) =>
         prev.map((s) => (s.groupId === groupId ? { ...s, groupName: updatedName } : s))
+      );
+      setRawInitialObligations((prev) =>
+        prev.map((o) => (o.groupId === groupId ? { ...o, groupName: updatedName } : o))
       );
       setTransactions((prev) =>
         prev.map((t) => (t.groupId === groupId ? { ...t, groupName: updatedName } : t))
       );
       setAllocations((prev) =>
-        prev.map((a) => {
-          const sch = schedules.find((s) => s.id === a.scheduleId);
-          return sch && sch.groupId === groupId ? { ...a, groupName: updatedName } : a;
-        })
+        prev.map((a) => (a.groupId === groupId ? { ...a, groupName: updatedName } : a))
       );
 
       setActivities((prev) => [
@@ -486,7 +567,7 @@ export function DashboardProvider({ children }) {
 
       return updatedGroup;
     },
-    [admin.name, groups, schedules]
+    [admin.name, groups]
   );
 
   const assignMemberToGroup = useCallback(
@@ -593,72 +674,184 @@ export function DashboardProvider({ children }) {
     [admin.name, groups, members]
   );
 
-  // --- Phase 2 Payment & Mock Reminder Actions ---
-  const recordPayment = useCallback(
-    ({ scheduleId, amount, paymentMethod, referenceNumber, notes }) => {
-      const target = schedules.find((s) => s.id === scheduleId);
-      if (!target) {
-        throw new Error('Selected installment obligation was not found.');
-      }
+  // --- Phase 4: Schedule Generation & Future-Only Updates ---
+  const generateSchedulesForGroup = useCallback(
+    ({ groupId, targetCycles = [], allowInactiveOverride = false }) => {
+      const group = groups.find((g) => g.id === groupId);
+      if (!group) throw new Error('Chit group not found.');
 
-      const remaining = target.expectedAmount - target.allocatedAmount;
-      const numericAmount = Math.round(Number(amount));
-      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-        throw new Error('Payment amount must be greater than zero.');
-      }
-      if (numericAmount > remaining) {
-        throw new Error(`Amount exceeds remaining obligation of ${formatCurrency(remaining)}.`);
-      }
-
-      const nextAllocated = target.allocatedAmount + numericAmount;
-      const nextStatus = nextAllocated >= target.expectedAmount ? 'paid' : 'partial';
       const nowIso = new Date().toISOString();
-      const seq = 49 + (transactions.length - INITIAL_TRANSACTIONS.length);
-      const txnId = `TXN-${9000 + seq}`;
-      const receiptNumber = `RCPT-2612-${String(seq).padStart(3, '0')}`;
+      const preview = previewInstallmentSchedules({
+        group,
+        enrollments,
+        members,
+        existingSchedules: rawSchedulesRef.current,
+        targetCycles,
+        referenceDate: APP_REFERENCE_DATE,
+        allowInactiveOverride,
+        nowIso,
+      });
 
-      const newTransaction = {
-        id: txnId,
-        receiptNumber,
-        transactionType: 'receipt',
-        memberId: target.memberId,
-        memberName: target.memberName,
-        groupId: target.groupId,
-        groupName: target.groupName,
-        cycleNumber: target.cycleNumber,
-        amount: numericAmount,
-        paymentMethod,
-        referenceNumber: referenceNumber.trim() || `${paymentMethod.toUpperCase()}-${seq}`,
-        receivedAt: nowIso,
-        status: nextStatus === 'paid' ? 'completed' : 'partial',
-        notes: notes.trim() || `Allocated to Cycle ${target.cycleNumber} installment.`,
-      };
+      if (preview.toCreate.length === 0) {
+        return preview;
+      }
 
-      const newAllocation = {
-        id: `ALC-${500 + allocations.length + 1}`,
-        transactionId: txnId,
-        scheduleId: target.id,
-        groupName: target.groupName,
-        cycleNumber: target.cycleNumber,
-        allocatedAmount: numericAmount,
-        createdAt: nowIso,
-      };
+      setRawSchedules((prev) => [...prev, ...preview.toCreate]);
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Generated ${preview.toCreate.length} installment schedule(s)`,
+          detail: `${group.name} · Skipped ${preview.skippedDuplicates} duplicate(s), ${preview.skippedInactive} inactive`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
 
-      setSchedules((prev) =>
-        prev.map((item) =>
-          item.id === scheduleId
-            ? { ...item, allocatedAmount: nextAllocated, status: nextStatus }
-            : item
+      return preview;
+    },
+    [admin.name, enrollments, groups, members]
+  );
+
+  const applyFutureScheduleChanges = useCallback(
+    ({ groupId, nextMonthlyInstallment, nextDueDay }) => {
+      const group = groups.find((g) => g.id === groupId);
+      if (!group) throw new Error('Chit group not found.');
+
+      const result = applyFutureScheduleUpdate({
+        group,
+        existingSchedules: rawSchedulesRef.current,
+        allocations: allocationsRef.current,
+        nextMonthlyInstallment: Number(nextMonthlyInstallment),
+        nextDueDay: Number(nextDueDay),
+        referenceDate: APP_REFERENCE_DATE,
+      });
+
+      const nowIso = new Date().toISOString();
+      setRawSchedules(result.nextSchedules);
+      setGroups((prev) =>
+        prev.map((g) =>
+          g.id === groupId
+            ? {
+                ...g,
+                monthlyInstallment: Math.round(Number(nextMonthlyInstallment)),
+                dueDay: Number(nextDueDay),
+              }
+            : g
         )
       );
-      setTransactions((prev) => [newTransaction, ...prev]);
-      setAllocations((prev) => [newAllocation, ...prev]);
 
       setActivities((prev) => [
         {
           id: `ACT-${Date.now()}`,
-          title: `${nextStatus === 'paid' ? 'Installment settled' : 'Partial payment recorded'} (${receiptNumber})`,
-          detail: `${target.memberName} · ${target.groupName} · ${formatCurrency(numericAmount)} via ${paymentMethod}`,
+          title: `Future schedules updated (${group.name})`,
+          detail: `Updated ${result.affectedCount} future schedule(s); preserved ${result.preservedCount} historical record(s)`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+
+      return result;
+    },
+    [admin.name, groups]
+  );
+
+  const generateInitialObligationsForGroup = useCallback(
+    ({ groupId }) => {
+      const group = groups.find((g) => g.id === groupId);
+      if (!group) throw new Error('Chit group not found.');
+
+      const nowIso = new Date().toISOString();
+      const preview = previewInitialPaymentObligations({
+        group,
+        enrollments,
+        members,
+        existingInitialObligations: rawInitialRef.current,
+        referenceDate: APP_REFERENCE_DATE,
+        nowIso,
+      });
+
+      if (preview.toCreate.length > 0) {
+        setRawInitialObligations((prev) => [...prev, ...preview.toCreate]);
+        setActivities((prev) => [
+          {
+            id: `ACT-${Date.now()}`,
+            title: `Generated ${preview.toCreate.length} initial payment obligation(s)`,
+            detail: `${group.name} · ${group.initialPaymentConfig.accountingTreatment.replace(
+              /_/g,
+              ' '
+            )}`,
+            actor: admin.name,
+            timestamp: nowIso,
+            type: 'system',
+          },
+          ...prev,
+        ]);
+      }
+
+      return preview;
+    },
+    [admin.name, enrollments, groups, members]
+  );
+
+  // --- Phase 4: Payment Recording (Single & Multi-Obligation) + Idempotency ---
+  const recordPayment = useCallback(
+    (payload) => {
+      const combinedObligations = [...rawSchedulesRef.current, ...rawInitialRef.current];
+
+      // Normalize backward-compatible Phase 2 payload ({ scheduleId, amount, ... })
+      let allocationsInput = payload.allocationsInput;
+      let memberId = payload.memberId;
+      let memberName = payload.memberName;
+      let paymentAmount = payload.paymentAmount ?? payload.amount;
+      const paymentDate = payload.paymentDate || APP_REFERENCE_DATE;
+
+      if (!allocationsInput && payload.scheduleId) {
+        const target = combinedObligations.find((o) => o.id === payload.scheduleId);
+        if (!target) throw new Error('Selected obligation was not found.');
+        memberId = target.memberId;
+        memberName = target.memberName;
+        allocationsInput = [{ obligationId: target.id, amount: paymentAmount }];
+      }
+
+      const result = processPaymentTransaction({
+        memberId,
+        memberName,
+        paymentAmount,
+        paymentDate,
+        paymentMethod: payload.paymentMethod,
+        referenceNumber: payload.referenceNumber,
+        notes: payload.notes,
+        idempotencyKey: payload.idempotencyKey,
+        recordedBy: admin.name,
+        allocationsInput,
+        existingTransactions: transactionsRef.current,
+        existingAllocations: allocationsRef.current,
+        obligations: combinedObligations,
+        processedIdempotencyKeys: processedIdempotencyKeysRef.current,
+        referenceDate: APP_REFERENCE_DATE,
+      });
+
+      processedIdempotencyKeysRef.current.add(result.idempotencyKey);
+      transactionsRef.current = [result.transaction, ...transactionsRef.current];
+      allocationsRef.current = [...result.allocations, ...allocationsRef.current];
+
+      setTransactions(transactionsRef.current);
+      setAllocations(allocationsRef.current);
+
+      const nowIso = result.transaction.recordedAt;
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `${
+            result.transaction.status === 'completed' ? 'Payment settled' : 'Partial payment recorded'
+          } (${result.transaction.receiptNumber})`,
+          detail: `${result.transaction.memberName} · ${result.transaction.groupName} · ${formatCurrency(
+            result.transaction.amount
+          )} via ${result.transaction.paymentMethod}`,
           actor: admin.name,
           timestamp: nowIso,
           type: 'payment',
@@ -669,8 +862,10 @@ export function DashboardProvider({ children }) {
       setNotifications((prev) => [
         {
           id: `NTF-${Date.now()}`,
-          title: `Payment allocated — ${target.memberName}`,
-          description: `${formatCurrency(numericAmount)} applied to ${target.groupName} Cycle ${target.cycleNumber}.`,
+          title: `Payment allocated — ${result.transaction.memberName}`,
+          description: `${formatCurrency(result.transaction.amount)} (${
+            result.transaction.receiptNumber
+          }) applied across ${result.allocations.length} obligation(s).`,
           category: 'payment',
           createdAt: nowIso,
           read: false,
@@ -678,26 +873,80 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
-      return newTransaction;
+      return result.transaction;
     },
-    [admin.name, allocations.length, schedules, transactions.length]
+    [admin.name]
+  );
+
+  // --- Phase 4: Immutable Compensating Reversal ---
+  const reverseTransaction = useCallback(
+    ({ transactionId, reason }) => {
+      const nowIso = new Date().toISOString();
+      const reversalResult = createCompensatingReversal({
+        originalTransactionId: transactionId,
+        reason,
+        recordedBy: admin.name,
+        existingTransactions: transactionsRef.current,
+        existingAllocations: allocationsRef.current,
+        nowIso,
+      });
+
+      transactionsRef.current = [reversalResult.reversalTransaction, ...transactionsRef.current];
+      allocationsRef.current = [...reversalResult.reversalAllocations, ...allocationsRef.current];
+
+      setTransactions(transactionsRef.current);
+      setAllocations(allocationsRef.current);
+
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Payment reversed (${reversalResult.reversalTransaction.reversedReceiptNumber})`,
+          detail: `${reversalResult.reversalTransaction.memberName} · ${formatCurrency(
+            reversalResult.reversalTransaction.amount
+          )} · Reason: ${reason.trim()}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'payment',
+        },
+        ...prev,
+      ]);
+
+      setNotifications((prev) => [
+        {
+          id: `NTF-${Date.now()}`,
+          title: `Compensating reversal recorded — ${reversalResult.reversalTransaction.reversedReceiptNumber}`,
+          description: `Balances recalculated for ${reversalResult.affectedObligationIds.length} obligation(s).`,
+          category: 'overdue',
+          createdAt: nowIso,
+          read: false,
+        },
+        ...prev,
+      ]);
+
+      return reversalResult;
+    },
+    [admin.name]
   );
 
   const queueMockReminder = useCallback(
     ({ scheduleId, channel, message }) => {
-      const target = schedules.find((s) => s.id === scheduleId);
+      const target =
+        schedules.find((s) => s.id === scheduleId) ||
+        initialObligations.find((o) => o.id === scheduleId);
       if (!target) {
-        throw new Error('Target installment was not found.');
+        throw new Error('Target obligation was not found.');
       }
 
       const nowIso = new Date().toISOString();
-      const remaining = target.expectedAmount - target.allocatedAmount;
+      const remaining = target.remainingBalance;
 
       setActivities((prev) => [
         {
           id: `ACT-${Date.now()}`,
           title: `Simulated ${channel} reminder logged`,
-          detail: `${target.memberName} (${target.memberPhone}) · Balance ${formatCurrency(remaining)} · Mock mode only`,
+          detail: `${target.memberName} (${target.memberPhone}) · Balance ${formatCurrency(
+            remaining
+          )} · Mock mode only`,
           actor: admin.name,
           timestamp: nowIso,
           type: 'reminder',
@@ -711,7 +960,9 @@ export function DashboardProvider({ children }) {
           title: `Mock ${channel} reminder queued`,
           description:
             message?.trim() ||
-            `Queued simulated ${channel} reminder for ${target.memberName} (${formatCurrency(remaining)} due). Live delivery starts in Phase 9.`,
+            `Queued simulated ${channel} reminder for ${target.memberName} (${formatCurrency(
+              remaining
+            )} due). Live delivery starts in Phase 9.`,
           category: 'reminder',
           createdAt: nowIso,
           read: false,
@@ -720,7 +971,7 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
     },
-    [admin.name, schedules]
+    [admin.name, initialObligations, schedules]
   );
 
   const markNotificationRead = useCallback((id) => {
@@ -738,15 +989,24 @@ export function DashboardProvider({ children }) {
     [notifications]
   );
 
+  const isReversed = useCallback(
+    (transactionId) => Boolean(getReversalForTransaction(transactionId, transactions)),
+    [transactions]
+  );
+
   const value = useMemo(
     () => ({
+      referenceDate: APP_REFERENCE_DATE,
       admin,
       members,
       memberMetrics,
       groups,
       enrollments,
       schedules,
+      initialObligations,
+      allObligations,
       openSchedules,
+      openObligations,
       transactions,
       allocations,
       payouts,
@@ -762,7 +1022,12 @@ export function DashboardProvider({ children }) {
       updateGroup,
       assignMemberToGroup,
       removeMemberFromGroup,
+      generateSchedulesForGroup,
+      applyFutureScheduleChanges,
+      generateInitialObligationsForGroup,
       recordPayment,
+      reverseTransaction,
+      isReversed,
       queueMockReminder,
       markNotificationRead,
       markAllNotificationsRead,
@@ -770,24 +1035,32 @@ export function DashboardProvider({ children }) {
     [
       activities,
       admin,
+      allObligations,
       allocations,
       analyticsSeries,
+      applyFutureScheduleChanges,
       assignMemberToGroup,
       createGroup,
       createMember,
       enrollments,
+      generateInitialObligationsForGroup,
+      generateSchedulesForGroup,
       groups,
+      initialObligations,
+      isReversed,
       markAllNotificationsRead,
       markNotificationRead,
       memberMetrics,
       members,
       metrics,
       notifications,
+      openObligations,
       openSchedules,
       payouts,
       queueMockReminder,
       recordPayment,
       removeMemberFromGroup,
+      reverseTransaction,
       schedules,
       toggleMemberStatus,
       transactions,

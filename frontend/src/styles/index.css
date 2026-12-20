@@ -18,3 +18,23 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-receipt-sheet,
+  #printable-receipt-sheet * {
+    visibility: visible;
+  }
+
+  #printable-receipt-sheet {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    border: none !important;
+    box-shadow: none !important;
+  }
+}

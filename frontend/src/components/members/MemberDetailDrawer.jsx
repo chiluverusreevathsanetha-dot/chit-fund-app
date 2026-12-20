@@ -9,6 +9,7 @@ export function MemberDetailDrawer({
   memberGroups = [],
   memberTransactions = [],
   memberSchedules = [],
+  isReversed,
   onEdit,
   onToggleStatus,
   onOpenGroup,
@@ -17,7 +18,7 @@ export function MemberDetailDrawer({
 
   const isDeactivating = member.status === 'active';
   const totalOpenBalance = memberSchedules.reduce(
-    (sum, s) => sum + Math.max(0, s.expectedAmount - s.allocatedAmount),
+    (sum, s) => sum + (s.remainingBalance ?? Math.max(0, s.expectedAmount - (s.allocatedAmount || 0))),
     0
   );
 
@@ -192,14 +193,23 @@ export function MemberDetailDrawer({
                   <div className="min-w-0">
                     <p className="font-mono font-medium text-ink-primary">{txn.receiptNumber}</p>
                     <p className="truncate text-ink-secondary">
-                      {txn.groupName} · Cycle {txn.cycleNumber} · {formatDate(txn.receivedAt)}
+                      {txn.groupName}
+                      {txn.cycleNumber ? ` · Cycle ${txn.cycleNumber}` : ' · Initial payment'} ·{' '}
+                      {formatDate(txn.paymentDate || txn.receivedAt)}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5">
                     <span className="font-semibold text-ink-primary tabular-nums">
+                      {txn.transactionType === 'reversal' ? '-' : ''}
                       {formatCurrency(txn.amount)}
                     </span>
-                    <StatusBadge status={txn.status} />
+                    <StatusBadge
+                      status={
+                        txn.transactionType === 'reversal' || isReversed?.(txn.id)
+                          ? 'reversed'
+                          : txn.status
+                      }
+                    />
                   </div>
                 </li>
               ))}
