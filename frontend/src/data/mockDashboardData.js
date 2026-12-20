@@ -5,55 +5,373 @@ export const INITIAL_ADMIN_PROFILE = {
   initials: 'SN',
 };
 
+export const INITIAL_MEMBERS = [
+  {
+    id: 'MEM-01',
+    fullName: 'Raghavendra Rao',
+    phone: '+91 98450 21490',
+    alternatePhone: '+91 98450 21491',
+    address: '42, 4th Cross, Malleswaram, Bengaluru 560003',
+    joinDate: '2025-11-10',
+    status: 'active',
+    notes: 'Prefers SMS due reminders before the 5th of each month.',
+    activityHistory: [
+      {
+        id: 'MH-01',
+        title: 'Enrolled in Lakshmi Gold 5L and Kaveri Growth 3L',
+        timestamp: '2026-08-01T10:00:00Z',
+      },
+      {
+        id: 'MH-02',
+        title: 'Member profile verified with primary phone',
+        timestamp: '2025-11-10T09:30:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-02',
+    fullName: 'Meenakshi Sundaram',
+    phone: '+91 98401 77312',
+    alternatePhone: '',
+    address: '18, Luz Church Road, Mylapore, Chennai 600004',
+    joinDate: '2025-12-04',
+    status: 'active',
+    notes: 'Splits monthly installments into two UPI transfers when needed.',
+    activityHistory: [
+      {
+        id: 'MH-03',
+        title: 'Enrolled in Kaveri Growth 3L and Cauvery Friends 2L',
+        timestamp: '2026-09-01T11:15:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-03',
+    fullName: 'Karthik Subramanian',
+    phone: '+91 99001 44589',
+    alternatePhone: '+91 94440 11220',
+    address: '7, Race Course Road, Coimbatore 641018',
+    joinDate: '2026-01-12',
+    status: 'active',
+    notes: 'Cycle 4 designated recipient in Cauvery Friends 2L.',
+    activityHistory: [
+      {
+        id: 'MH-04',
+        title: 'Assigned to Cauvery Friends 2L and Lakshmi Gold 5L',
+        timestamp: '2026-09-01T09:00:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-04',
+    fullName: 'Priya Deshmukh',
+    phone: '+91 98204 61905',
+    alternatePhone: '',
+    address: '304, Gulmohar Residency, Kothrud, Pune 411038',
+    joinDate: '2026-02-08',
+    status: 'active',
+    notes: 'Pays via NEFT on the 22nd.',
+    activityHistory: [
+      {
+        id: 'MH-05',
+        title: 'Enrolled in Metro Savings 1.5L',
+        timestamp: '2026-07-01T10:00:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-05',
+    fullName: 'Venkatesh Iyer',
+    phone: '+91 98452 88301',
+    alternatePhone: '+91 98452 88309',
+    address: '112, Jayanagar 3rd Block, Bengaluru 560011',
+    joinDate: '2025-10-18',
+    status: 'active',
+    notes: 'Cycle 8 auction winner for Lakshmi Gold 5L.',
+    activityHistory: [
+      {
+        id: 'MH-06',
+        title: 'Enrolled in Lakshmi Gold 5L and Metro Savings 1.5L',
+        timestamp: '2026-07-01T10:30:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-06',
+    fullName: 'Anitha Krishnan',
+    phone: '+91 97410 33284',
+    alternatePhone: '',
+    address: '29, Kalakshetra Colony, Besant Nagar, Chennai 600090',
+    joinDate: '2026-03-01',
+    status: 'active',
+    notes: 'Consistent on-time UPI payer.',
+    activityHistory: [
+      {
+        id: 'MH-07',
+        title: 'Enrolled in Kaveri Growth 3L and Metro Savings 1.5L',
+        timestamp: '2026-08-01T12:00:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-07',
+    fullName: 'Deepak Kulkarni',
+    phone: '+91 98804 51029',
+    alternatePhone: '+91 98804 51030',
+    address: '55, Vidyanagar, Hubballi 580021',
+    joinDate: '2025-11-22',
+    status: 'active',
+    notes: 'Prefers in-person cash settlement at office desk.',
+    activityHistory: [
+      {
+        id: 'MH-08',
+        title: 'Enrolled in Lakshmi Gold 5L',
+        timestamp: '2026-05-01T10:00:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-08',
+    fullName: 'Harini Natarajan',
+    phone: '+91 98412 65219',
+    alternatePhone: '',
+    address: '9, Gandhi Nagar Main Road, Adyar, Chennai 600020',
+    joinDate: '2026-04-05',
+    status: 'active',
+    notes: '',
+    activityHistory: [
+      {
+        id: 'MH-09',
+        title: 'Enrolled in Cauvery Friends 2L and Kaveri Growth 3L',
+        timestamp: '2026-09-01T09:45:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-09',
+    fullName: 'Prakash Shetty',
+    phone: '+91 98441 72018',
+    alternatePhone: '',
+    address: '14, Kadri Hills, Mangaluru 575004',
+    joinDate: '2025-12-19',
+    status: 'active',
+    notes: 'Holds active slots across multiple groups.',
+    activityHistory: [
+      {
+        id: 'MH-10',
+        title: 'Enrolled in Lakshmi Gold 5L and Cauvery Friends 2L',
+        timestamp: '2026-09-01T10:20:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-10',
+    fullName: 'Lakshmi Narayanan',
+    phone: '+91 94431 50827',
+    alternatePhone: '+91 94431 50828',
+    address: '63, Thillai Nagar, Tiruchirappalli 620018',
+    joinDate: '2026-02-14',
+    status: 'active',
+    notes: 'Settles family group installments together.',
+    activityHistory: [
+      {
+        id: 'MH-11',
+        title: 'Enrolled in Metro Savings 1.5L',
+        timestamp: '2026-07-01T11:00:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-11',
+    fullName: 'Arvindhan Sekar',
+    phone: '+91 98940 61234',
+    alternatePhone: '',
+    address: '21, Anna Nagar East, Chennai 600102',
+    joinDate: '2026-06-15',
+    status: 'active',
+    notes: 'Available for upcoming January chit group batch.',
+    activityHistory: [
+      {
+        id: 'MH-12',
+        title: 'Member onboarded',
+        timestamp: '2026-06-15T14:00:00Z',
+      },
+    ],
+  },
+  {
+    id: 'MEM-12',
+    fullName: 'Kavitha Balasubramanian',
+    phone: '+91 97890 44123',
+    alternatePhone: '',
+    address: '8, Fairlands Main Road, Salem 636016',
+    joinDate: '2025-09-05',
+    status: 'inactive',
+    notes: 'Deactivated after completing prior cycle; historical records retained.',
+    activityHistory: [
+      {
+        id: 'MH-13',
+        title: 'Member deactivated by organizer',
+        timestamp: '2026-10-12T16:10:00Z',
+      },
+      {
+        id: 'MH-14',
+        title: 'Member onboarded',
+        timestamp: '2025-09-05T10:00:00Z',
+      },
+    ],
+  },
+];
+
 export const INITIAL_GROUPS = [
   {
     id: 'GRP-101',
     name: 'Lakshmi Gold 5L',
     type: 'Auction',
+    description: '20-month high-value business & household auction chit.',
     chitAmount: 500000,
     memberCount: 20,
     monthlyInstallment: 25000,
+    startMonth: '2026-05',
+    endMonth: '2027-12',
     currentCycle: 8,
     totalCycles: 20,
     dueDay: 5,
     status: 'active',
+    initialPaymentConfig: {
+      mode: 'mandatory',
+      amount: 25000,
+      dueDateRule: 'before_cycle_1',
+      accountingTreatment: 'refundable',
+      notes: 'Held as refundable security deposit; never credited twice against monthly installments.',
+    },
+    rules: {
+      commissionType: 'percentage_of_chit',
+      commissionValue: 5,
+      dividendPoolRule: 'bid_discount_minus_commission',
+      dividendDistributionRule: 'equal_all_members',
+      roundingRule: 'nearest_rupee',
+      remainderHandling: 'carry_forward_pool',
+      winnerEligibility: 'non_prized_and_no_overdue',
+      cooldownCycles: 0,
+      deductionsAndAdjustments: 'Overdue installments and bank transfer fees deducted prior to payout.',
+      agreementNotes: 'Registered group agreement dated 28 Apr 2026.',
+    },
   },
   {
     id: 'GRP-102',
     name: 'Kaveri Growth 3L',
     type: 'Auction',
+    description: '15-month mid-tier monthly auction chit for salaried & retail members.',
     chitAmount: 300000,
     memberCount: 15,
     monthlyInstallment: 20000,
+    startMonth: '2026-08',
+    endMonth: '2027-10',
     currentCycle: 5,
     totalCycles: 15,
     dueDay: 10,
     status: 'active',
+    initialPaymentConfig: {
+      mode: 'optional',
+      amount: 20000,
+      dueDateRule: 'with_cycle_1',
+      accountingTreatment: 'included_in_first_installment',
+      notes: 'Counts directly toward Cycle 1 installment to prevent double counting.',
+    },
+    rules: {
+      commissionType: 'percentage_of_chit',
+      commissionValue: 4,
+      dividendPoolRule: 'bid_discount_minus_commission',
+      dividendDistributionRule: 'non_prized_members_only',
+      roundingRule: 'floor_rupee',
+      remainderHandling: 'carry_forward_pool',
+      winnerEligibility: 'non_prized_and_no_overdue',
+      cooldownCycles: 1,
+      deductionsAndAdjustments: 'Surety verification required for bids above 25% discount.',
+      agreementNotes: 'Standard Kaveri auction charter.',
+    },
   },
   {
     id: 'GRP-103',
     name: 'Cauvery Friends 2L',
     type: 'Friendship',
+    description: '10-month fixed-contribution circle with zero auction bidding.',
     chitAmount: 200000,
     memberCount: 10,
     monthlyInstallment: 20000,
+    startMonth: '2026-09',
+    endMonth: '2027-06',
     currentCycle: 4,
     totalCycles: 10,
     dueDay: 15,
     status: 'active',
+    initialPaymentConfig: {
+      mode: 'none',
+      amount: 0,
+      dueDateRule: 'on_enrollment',
+      accountingTreatment: 'separate_charge',
+      notes: 'No upfront deposit required for Friendship Chit circle.',
+    },
+    rules: {
+      recipientSelectionRule: 'predefined_rotation',
+      cycleFrequency: 'monthly',
+      postReceiptContributionRule: 'continues_fixed_installment',
+      latePaymentPolicy: 'grace_period_only',
+      agreementNotes: 'Recipients assigned by mutual rotation schedule agreed at launch.',
+    },
   },
   {
     id: 'GRP-104',
     name: 'Metro Savings 1.5L',
     type: 'Friendship',
+    description: '15-month low-ticket savings circle with fixed monthly recipients.',
     chitAmount: 150000,
     memberCount: 15,
     monthlyInstallment: 10000,
+    startMonth: '2026-07',
+    endMonth: '2027-09',
     currentCycle: 6,
     totalCycles: 15,
     dueDay: 22,
     status: 'active',
+    initialPaymentConfig: {
+      mode: 'mandatory',
+      amount: 1000,
+      dueDateRule: 'on_enrollment',
+      accountingTreatment: 'separate_charge',
+      notes: 'One-time ₹1,000 onboarding & passbook charge separate from chit pool.',
+    },
+    rules: {
+      recipientSelectionRule: 'admin_assigned_monthly',
+      cycleFrequency: 'monthly',
+      postReceiptContributionRule: 'continues_fixed_installment',
+      latePaymentPolicy: 'manual_review',
+      agreementNotes: 'Organizer confirms each month recipient 5 days prior to due date.',
+    },
   },
+];
+
+export const INITIAL_ENROLLMENTS = [
+  { id: 'ENR-101', groupId: 'GRP-101', memberId: 'MEM-01', joinedAt: '2026-05-01', status: 'active' },
+  { id: 'ENR-102', groupId: 'GRP-101', memberId: 'MEM-03', joinedAt: '2026-05-01', status: 'active' },
+  { id: 'ENR-103', groupId: 'GRP-101', memberId: 'MEM-05', joinedAt: '2026-05-01', status: 'active' },
+  { id: 'ENR-104', groupId: 'GRP-101', memberId: 'MEM-07', joinedAt: '2026-05-01', status: 'active' },
+  { id: 'ENR-105', groupId: 'GRP-101', memberId: 'MEM-09', joinedAt: '2026-05-01', status: 'active' },
+
+  { id: 'ENR-201', groupId: 'GRP-102', memberId: 'MEM-01', joinedAt: '2026-08-01', status: 'active' },
+  { id: 'ENR-202', groupId: 'GRP-102', memberId: 'MEM-02', joinedAt: '2026-08-01', status: 'active' },
+  { id: 'ENR-203', groupId: 'GRP-102', memberId: 'MEM-06', joinedAt: '2026-08-01', status: 'active' },
+  { id: 'ENR-204', groupId: 'GRP-102', memberId: 'MEM-08', joinedAt: '2026-08-01', status: 'active' },
+
+  { id: 'ENR-301', groupId: 'GRP-103', memberId: 'MEM-02', joinedAt: '2026-09-01', status: 'active' },
+  { id: 'ENR-302', groupId: 'GRP-103', memberId: 'MEM-03', joinedAt: '2026-09-01', status: 'active' },
+  { id: 'ENR-303', groupId: 'GRP-103', memberId: 'MEM-08', joinedAt: '2026-09-01', status: 'active' },
+  { id: 'ENR-304', groupId: 'GRP-103', memberId: 'MEM-09', joinedAt: '2026-09-01', status: 'active' },
+
+  { id: 'ENR-401', groupId: 'GRP-104', memberId: 'MEM-04', joinedAt: '2026-07-01', status: 'active' },
+  { id: 'ENR-402', groupId: 'GRP-104', memberId: 'MEM-05', joinedAt: '2026-07-01', status: 'active' },
+  { id: 'ENR-403', groupId: 'GRP-104', memberId: 'MEM-06', joinedAt: '2026-07-01', status: 'active' },
+  { id: 'ENR-404', groupId: 'GRP-104', memberId: 'MEM-10', joinedAt: '2026-07-01', status: 'active' },
 ];
 
 export const INITIAL_INSTALLMENT_SCHEDULES = [
@@ -324,7 +642,6 @@ export const INITIAL_PAYOUTS = [
   },
 ];
 
-// Historical monthly series through Nov 2026; Dec 2026 is dynamically computed from live transactions
 export const BASELINE_ANALYTICS_HISTORY = [
   { key: '2026-01', month: 'Jan', expected: 640000, collected: 622000 },
   { key: '2026-02', month: 'Feb', expected: 640000, collected: 635000 },
@@ -339,7 +656,6 @@ export const BASELINE_ANALYTICS_HISTORY = [
   { key: '2026-11', month: 'Nov', expected: 910000, collected: 874000 },
 ];
 
-// Additional December receipts already settled earlier in the cycle across other slots
 export const DECEMBER_SEED_PRIOR_COLLECTED = 740000;
 export const DECEMBER_EXPECTED_TOTAL = 930000;
 

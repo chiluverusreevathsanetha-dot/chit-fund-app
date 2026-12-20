@@ -5,23 +5,11 @@ import { ToastProvider } from './components/ui';
 import { DashboardProvider } from './data/DashboardContext';
 import { AdminLayout } from './layouts/AdminLayout';
 import { DashboardPage } from './pages/DashboardPage';
+import { MembersPage } from './pages/MembersPage';
+import { ChitGroupsPage } from './pages/ChitGroupsPage';
 import { PlannedRoutePage } from './pages/PlannedRoutePage';
 
 const PLANNED_MODULES = [
-  {
-    path: APP_ROUTES.MEMBERS,
-    title: 'Members',
-    phaseLabel: 'Scheduled for Phase 3',
-    summary:
-      'Member directory, mandatory phone validation, address records, multi-group enrollments, and member-level ledger statements will be implemented in Phase 3.',
-  },
-  {
-    path: APP_ROUTES.CHIT_GROUPS,
-    title: 'Chit Groups',
-    phaseLabel: 'Scheduled for Phase 3',
-    summary:
-      'Friendship Chit and Auction Chit creation, group-specific commission and dividend rules, cycle dates, and enrollment management will be implemented in Phase 3.',
-  },
   {
     path: APP_ROUTES.MONTHLY_COLLECTIONS,
     title: 'Monthly Collections',
@@ -90,13 +78,19 @@ const PLANNED_MODULES = [
 function AppShell() {
   const navigate = useNavigate();
   const [selectedSearchItem, setSelectedSearchItem] = useState(null);
+  const [targetGroupId, setTargetGroupId] = useState(null);
+  const [targetMemberId, setTargetMemberId] = useState(null);
 
   function handleSearchSelect(item) {
+    setSelectedSearchItem(item);
     if (item.type === 'group') {
       navigate(APP_ROUTES.CHIT_GROUPS);
       return;
     }
-    setSelectedSearchItem(item);
+    if (item.type === 'member') {
+      navigate(APP_ROUTES.MEMBERS);
+      return;
+    }
     navigate(APP_ROUTES.DASHBOARD);
   }
 
@@ -109,6 +103,30 @@ function AppShell() {
             <DashboardPage
               selectedSearchItem={selectedSearchItem}
               onClearSearchSelection={() => setSelectedSearchItem(null)}
+            />
+          }
+        />
+        <Route
+          path={APP_ROUTES.MEMBERS}
+          element={
+            <MembersPage
+              selectedSearchItem={selectedSearchItem}
+              onClearSearchSelection={() => setSelectedSearchItem(null)}
+              initialMemberId={targetMemberId}
+              onClearInitialMemberId={() => setTargetMemberId(null)}
+              onOpenGroupById={(groupId) => setTargetGroupId(groupId)}
+            />
+          }
+        />
+        <Route
+          path={APP_ROUTES.CHIT_GROUPS}
+          element={
+            <ChitGroupsPage
+              selectedSearchItem={selectedSearchItem}
+              onClearSearchSelection={() => setSelectedSearchItem(null)}
+              initialGroupId={targetGroupId}
+              onClearInitialGroupId={() => setTargetGroupId(null)}
+              onOpenMemberById={(memberId) => setTargetMemberId(memberId)}
             />
           }
         />

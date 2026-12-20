@@ -21,6 +21,21 @@ const STATUS_STYLES = {
     dot: 'bg-status-success',
     label: 'Active',
   },
+  inactive: {
+    wrapper: 'bg-[#F1F4F8] border-border text-ink-secondary',
+    dot: 'bg-ink-secondary',
+    label: 'Inactive',
+  },
+  draft: {
+    wrapper: 'bg-[#F1F4F8] border-border text-ink-primary',
+    dot: 'bg-ink-secondary',
+    label: 'Draft',
+  },
+  paused: {
+    wrapper: 'bg-status-warning-bg border-[#F3DFB5] text-[#8F6210]',
+    dot: 'bg-status-warning',
+    label: 'Paused',
+  },
   partial: {
     wrapper: 'bg-status-warning-bg border-[#F3DFB5] text-[#8F6210]',
     dot: 'bg-status-warning',

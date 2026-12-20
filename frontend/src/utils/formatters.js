@@ -62,6 +62,20 @@ export function formatRelativeTime(isoString, referenceNow = new Date()) {
   return formatShortDate(isoString);
 }
 
+/**
+ * Format a YYYY-MM string into MMM YYYY (e.g. May 2026).
+ */
+export function formatMonthYear(ymString) {
+  if (!/^\d{4}-\d{2}$/.test(ymString || '')) return '—';
+  const [year, month] = ymString.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, 1));
+  return new Intl.DateTimeFormat('en-IN', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
 export function cn(...classes) {
   return classes.filter(Boolean).join(' ');
 }

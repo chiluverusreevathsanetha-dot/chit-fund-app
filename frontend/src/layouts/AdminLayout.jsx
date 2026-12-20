@@ -82,6 +82,7 @@ export function AdminLayout({ children, onSelectSearchResult }) {
   const { addToast } = useToast();
   const {
     admin,
+    members,
     groups,
     openSchedules,
     transactions,
@@ -168,8 +169,31 @@ export function AdminLayout({ children, onSelectSearchResult }) {
       }
     });
 
+    const qDigits = q.replace(/\D/g, '');
+    members.forEach((mem) => {
+      const phoneDigits = `${mem.phone || ''} ${mem.alternatePhone || ''}`.replace(/\D/g, '');
+      if (
+        mem.fullName.toLowerCase().includes(q) ||
+        mem.id.toLowerCase().includes(q) ||
+        mem.phone.toLowerCase().includes(q) ||
+        (qDigits.length >= 2 && phoneDigits.includes(qDigits))
+      ) {
+        matches.push({
+          id: mem.id,
+          type: 'member',
+          title: `${mem.fullName} (${mem.id})`,
+          subtitle: `${mem.phone} · ${mem.status === 'active' ? 'Active member' : 'Inactive'}`,
+          payload: mem,
+        });
+      }
+    });
+
     groups.forEach((grp) => {
-      if (grp.name.toLowerCase().includes(q) || grp.type.toLowerCase().includes(q)) {
+      if (
+        grp.name.toLowerCase().includes(q) ||
+        grp.type.toLowerCase().includes(q) ||
+        grp.id.toLowerCase().includes(q)
+      ) {
         matches.push({
           id: grp.id,
           type: 'group',
@@ -180,8 +204,8 @@ export function AdminLayout({ children, onSelectSearchResult }) {
       }
     });
 
-    return matches.slice(0, 6);
-  }, [groups, openSchedules, searchQuery, transactions]);
+    return matches.slice(0, 8);
+  }, [groups, members, openSchedules, searchQuery, transactions]);
 
   function handleResultPick(item) {
     setSearchOpen(false);

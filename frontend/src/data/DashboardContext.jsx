@@ -6,19 +6,33 @@ import {
   INITIAL_ACTIVITIES,
   INITIAL_ADMIN_PROFILE,
   INITIAL_ALLOCATIONS,
+  INITIAL_ENROLLMENTS,
   INITIAL_GROUPS,
   INITIAL_INSTALLMENT_SCHEDULES,
+  INITIAL_MEMBERS,
   INITIAL_NOTIFICATIONS,
   INITIAL_PAYOUTS,
   INITIAL_TRANSACTIONS,
 } from './mockDashboardData';
+import {
+  formatIndianPhone,
+  getInclusiveMonthCount,
+  validateGroupStep1,
+  validateGroupStep2,
+  validateGroupStep3,
+  validateGroupStep4,
+  validateGroupStep5,
+  validateMemberForm,
+} from '../domain/memberGroupValidation';
 import { formatCurrency } from '../utils/formatters';
 
 const DashboardContext = createContext(null);
 
 export function DashboardProvider({ children }) {
   const [admin] = useState(INITIAL_ADMIN_PROFILE);
-  const [groups] = useState(INITIAL_GROUPS);
+  const [members, setMembers] = useState(INITIAL_MEMBERS);
+  const [groups, setGroups] = useState(INITIAL_GROUPS);
+  const [enrollments, setEnrollments] = useState(INITIAL_ENROLLMENTS);
   const [schedules, setSchedules] = useState(INITIAL_INSTALLMENT_SCHEDULES);
   const [transactions, setTransactions] = useState(INITIAL_TRANSACTIONS);
   const [allocations, setAllocations] = useState(INITIAL_ALLOCATIONS);
@@ -33,8 +47,12 @@ export function DashboardProvider({ children }) {
       .reduce((sum, t) => sum + t.amount, 0);
 
     const collectedThisMonth = DECEMBER_SEED_PRIOR_COLLECTED + decemberTransactionSum;
-    const prevMonthCollected = BASELINE_ANALYTICS_HISTORY[BASELINE_ANALYTICS_HISTORY.length - 1].collected;
-    const deltaPct = (((collectedThisMonth - prevMonthCollected) / prevMonthCollected) * 100).toFixed(1);
+    const prevMonthCollected =
+      BASELINE_ANALYTICS_HISTORY[BASELINE_ANALYTICS_HISTORY.length - 1].collected;
+    const deltaPct = (
+      ((collectedThisMonth - prevMonthCollected) / prevMonthCollected) *
+      100
+    ).toFixed(1);
     const deltaPrefix = Number(deltaPct) >= 0 ? '+' : '';
 
     const openSchedules = schedules.filter((s) => s.expectedAmount - s.allocatedAmount > 0);
@@ -87,6 +105,495 @@ export function DashboardProvider({ children }) {
     [schedules]
   );
 
+  // Derived Member Directory Summary
+  const memberMetrics = useMemo(() => {
+    const activeCount = members.filter((m) => m.status === 'active').length;
+    const inactiveCount = members.filter((m) => m.status === 'inactive').length;
+    const multiGroupCount = members.filter((m) => {
+      const groupIds = new Set(
+        enrollments.filter((e) => e.memberId === m.id && e.status === 'active').map((e) => e.groupId)
+      );
+      return groupIds.size > 1;
+    }).length;
+
+    return {
+      total: members.length,
+      active: activeCount,
+      inactive: inactiveCount,
+      multiGroup: multiGroupCount,
+    };
+  }, [enrollments, members]);
+
+  // --- Member CRUD & Non-Destructive Status Toggle ---
+  const createMember = useCallback(
+    (form) => {
+      const errors = validateMemberForm(form, members, null);
+      if (Object.keys(errors).length > 0) {
+        const firstErr = Object.values(errors)[0];
+        throw new Error(firstErr);
+      }
+
+      const nextNum =
+        members.reduce((max, m) => {
+          const num = Number(m.id.replace('MEM-', ''));
+          return Number.isFinite(num) ? Math.max(max, num) : max;
+        }, 0) + 1;
+      const newId = `MEM-${String(nextNum).padStart(2, '0')}`;
+      const nowIso = new Date().toISOString();
+
+      const newMember = {
+        id: newId,
+        fullName: form.fullName.trim(),
+        phone: formatIndianPhone(form.phone),
+        alternatePhone: form.alternatePhone?.trim()
+          ? formatIndianPhone(form.alternatePhone)
+          : '',
+        address: (form.address || '').trim(),
+        joinDate: nowIso.slice(0, 10),
+        status: form.status === 'inactive' ? 'inactive' : 'active',
+        notes: (form.notes || '').trim(),
+        activityHistory: [
+          {
+            id: `MH-${Date.now()}`,
+            title: 'Member onboarded to ChitManager directory',
+            timestamp: nowIso,
+          },
+        ],
+      };
+
+      setMembers((prev) => [newMember, ...prev]);
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Member added (${newId})`,
+          detail: `${newMember.fullName} · ${newMember.phone}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+
+      return newMember;
+    },
+    [admin.name, members]
+  );
+
+  const updateMember = useCallback(
+    (memberId, form) => {
+      const existing = members.find((m) => m.id === memberId);
+      if (!existing) {
+        throw new Error('Member record not found.');
+      }
+
+      const errors = validateMemberForm(form, members, memberId);
+      if (Object.keys(errors).length > 0) {
+        const firstErr = Object.values(errors)[0];
+        throw new Error(firstErr);
+      }
+
+      const nowIso = new Date().toISOString();
+      const formattedPhone = formatIndianPhone(form.phone);
+      const formattedAlt = form.alternatePhone?.trim()
+        ? formatIndianPhone(form.alternatePhone)
+        : '';
+      const trimmedName = form.fullName.trim();
+
+      const updated = {
+        ...existing,
+        fullName: trimmedName,
+        phone: formattedPhone,
+        alternatePhone: formattedAlt,
+        address: (form.address || '').trim(),
+        notes: (form.notes || '').trim(),
+        status: form.status === 'inactive' ? 'inactive' : 'active',
+        activityHistory: [
+          {
+            id: `MH-${Date.now()}`,
+            title: 'Member profile updated',
+            timestamp: nowIso,
+          },
+          ...(existing.activityHistory || []),
+        ],
+      };
+
+      setMembers((prev) => prev.map((m) => (m.id === memberId ? updated : m)));
+      // Keep display fields consistent on linked schedules and transactions
+      setSchedules((prev) =>
+        prev.map((s) =>
+          s.memberId === memberId
+            ? { ...s, memberName: trimmedName, memberPhone: formattedPhone }
+            : s
+        )
+      );
+      setTransactions((prev) =>
+        prev.map((t) => (t.memberId === memberId ? { ...t, memberName: trimmedName } : t))
+      );
+
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Member profile updated (${memberId})`,
+          detail: `${trimmedName} · ${formattedPhone}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+
+      return updated;
+    },
+    [admin.name, members]
+  );
+
+  const toggleMemberStatus = useCallback(
+    (memberId, targetStatus) => {
+      const existing = members.find((m) => m.id === memberId);
+      if (!existing) {
+        throw new Error('Member record not found.');
+      }
+      const nextStatus = targetStatus || (existing.status === 'active' ? 'inactive' : 'active');
+      const nowIso = new Date().toISOString();
+      const actionLabel =
+        nextStatus === 'inactive'
+          ? 'Member deactivated (financial and group history preserved)'
+          : 'Member reactivated';
+
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === memberId
+            ? {
+                ...m,
+                status: nextStatus,
+                activityHistory: [
+                  {
+                    id: `MH-${Date.now()}`,
+                    title: actionLabel,
+                    timestamp: nowIso,
+                  },
+                  ...(m.activityHistory || []),
+                ],
+              }
+            : m
+        )
+      );
+
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `${nextStatus === 'inactive' ? 'Member deactivated' : 'Member reactivated'} (${memberId})`,
+          detail: `${existing.fullName} · Historical records retained`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+    },
+    [admin.name, members]
+  );
+
+  // --- Chit Group CRUD & Enrollment Management ---
+  const createGroup = useCallback(
+    (draft) => {
+      const stepErrors = {
+        ...validateGroupStep1(draft, groups, null),
+        ...validateGroupStep2(draft),
+        ...validateGroupStep3(draft),
+        ...validateGroupStep4(draft),
+        ...validateGroupStep5(draft),
+      };
+      if (Object.keys(stepErrors).length > 0) {
+        throw new Error(Object.values(stepErrors)[0]);
+      }
+
+      const nextNum =
+        groups.reduce((max, g) => {
+          const num = Number(g.id.replace('GRP-', ''));
+          return Number.isFinite(num) ? Math.max(max, num) : max;
+        }, 100) + 1;
+      const newGroupId = `GRP-${nextNum}`;
+      const nowIso = new Date().toISOString();
+      const totalCycles = getInclusiveMonthCount(draft.startMonth, draft.endMonth);
+
+      const newGroup = {
+        id: newGroupId,
+        name: draft.name.trim(),
+        type: draft.type,
+        description: (draft.description || '').trim(),
+        chitAmount: Math.round(Number(draft.chitAmount)),
+        memberCount: Number(draft.memberCount),
+        monthlyInstallment: Math.round(Number(draft.monthlyInstallment)),
+        startMonth: draft.startMonth,
+        endMonth: draft.endMonth,
+        currentCycle: 1,
+        totalCycles,
+        dueDay: Number(draft.dueDay),
+        status: draft.status || 'active',
+        initialPaymentConfig: {
+          mode: draft.initialPaymentConfig.mode,
+          amount:
+            draft.initialPaymentConfig.mode === 'none'
+              ? 0
+              : Math.round(Number(draft.initialPaymentConfig.amount)),
+          dueDateRule: draft.initialPaymentConfig.dueDateRule,
+          accountingTreatment: draft.initialPaymentConfig.accountingTreatment,
+          notes: (draft.initialPaymentConfig.notes || '').trim(),
+        },
+        rules: { ...draft.rules },
+      };
+
+      const uniqueMemberIds = Array.from(new Set(draft.assignedMemberIds));
+      const newEnrollments = uniqueMemberIds.map((memberId, index) => ({
+        id: `ENR-${Date.now()}-${index + 1}`,
+        groupId: newGroupId,
+        memberId,
+        joinedAt: nowIso.slice(0, 10),
+        status: 'active',
+      }));
+
+      setGroups((prev) => [newGroup, ...prev]);
+      setEnrollments((prev) => [...prev, ...newEnrollments]);
+      setMembers((prev) =>
+        prev.map((m) =>
+          uniqueMemberIds.includes(m.id)
+            ? {
+                ...m,
+                activityHistory: [
+                  {
+                    id: `MH-${Date.now()}-${m.id}`,
+                    title: `Enrolled in ${newGroup.name} (${newGroup.type} Chit)`,
+                    timestamp: nowIso,
+                  },
+                  ...(m.activityHistory || []),
+                ],
+              }
+            : m
+        )
+      );
+
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Chit group created (${newGroupId})`,
+          detail: `${newGroup.name} · ${newGroup.type} · ${uniqueMemberIds.length}/${newGroup.memberCount} members assigned`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+
+      return newGroup;
+    },
+    [admin.name, groups]
+  );
+
+  const updateGroup = useCallback(
+    (groupId, draft) => {
+      const existing = groups.find((g) => g.id === groupId);
+      if (!existing) {
+        throw new Error('Chit group not found.');
+      }
+
+      const stepErrors = {
+        ...validateGroupStep1(draft, groups, groupId),
+        ...validateGroupStep2(draft),
+        ...validateGroupStep3(draft),
+        ...validateGroupStep4(draft),
+        ...validateGroupStep5(draft),
+      };
+      if (Object.keys(stepErrors).length > 0) {
+        throw new Error(Object.values(stepErrors)[0]);
+      }
+
+      const nowIso = new Date().toISOString();
+      const totalCycles = getInclusiveMonthCount(draft.startMonth, draft.endMonth);
+      const updatedName = draft.name.trim();
+
+      const updatedGroup = {
+        ...existing,
+        name: updatedName,
+        type: draft.type,
+        description: (draft.description || '').trim(),
+        chitAmount: Math.round(Number(draft.chitAmount)),
+        memberCount: Number(draft.memberCount),
+        monthlyInstallment: Math.round(Number(draft.monthlyInstallment)),
+        startMonth: draft.startMonth,
+        endMonth: draft.endMonth,
+        totalCycles,
+        dueDay: Number(draft.dueDay),
+        status: draft.status || existing.status,
+        initialPaymentConfig: {
+          mode: draft.initialPaymentConfig.mode,
+          amount:
+            draft.initialPaymentConfig.mode === 'none'
+              ? 0
+              : Math.round(Number(draft.initialPaymentConfig.amount)),
+          dueDateRule: draft.initialPaymentConfig.dueDateRule,
+          accountingTreatment: draft.initialPaymentConfig.accountingTreatment,
+          notes: (draft.initialPaymentConfig.notes || '').trim(),
+        },
+        rules: { ...draft.rules },
+      };
+
+      const uniqueMemberIds = Array.from(new Set(draft.assignedMemberIds));
+
+      setGroups((prev) => prev.map((g) => (g.id === groupId ? updatedGroup : g)));
+      setEnrollments((prev) => {
+        const others = prev.filter((e) => e.groupId !== groupId);
+        const existingForGroup = prev.filter((e) => e.groupId === groupId);
+        const nextForGroup = uniqueMemberIds.map((memberId, index) => {
+          const prior = existingForGroup.find((e) => e.memberId === memberId);
+          return (
+            prior || {
+              id: `ENR-${Date.now()}-${index + 1}`,
+              groupId,
+              memberId,
+              joinedAt: nowIso.slice(0, 10),
+              status: 'active',
+            }
+          );
+        });
+        return [...others, ...nextForGroup];
+      });
+
+      setSchedules((prev) =>
+        prev.map((s) => (s.groupId === groupId ? { ...s, groupName: updatedName } : s))
+      );
+      setTransactions((prev) =>
+        prev.map((t) => (t.groupId === groupId ? { ...t, groupName: updatedName } : t))
+      );
+      setAllocations((prev) =>
+        prev.map((a) => {
+          const sch = schedules.find((s) => s.id === a.scheduleId);
+          return sch && sch.groupId === groupId ? { ...a, groupName: updatedName } : a;
+        })
+      );
+
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Chit group updated (${groupId})`,
+          detail: `${updatedName} · ${uniqueMemberIds.length}/${updatedGroup.memberCount} members`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+
+      return updatedGroup;
+    },
+    [admin.name, groups, schedules]
+  );
+
+  const assignMemberToGroup = useCallback(
+    (groupId, memberId) => {
+      const group = groups.find((g) => g.id === groupId);
+      const member = members.find((m) => m.id === memberId);
+      if (!group) throw new Error('Chit group not found.');
+      if (!member) throw new Error('Member not found.');
+      if (member.status !== 'active') {
+        throw new Error('Inactive members cannot be assigned to a group.');
+      }
+
+      const currentForGroup = enrollments.filter(
+        (e) => e.groupId === groupId && e.status === 'active'
+      );
+      if (currentForGroup.some((e) => e.memberId === memberId)) {
+        throw new Error(`${member.fullName} is already assigned to ${group.name}.`);
+      }
+      if (currentForGroup.length >= group.memberCount) {
+        throw new Error(`${group.name} has reached its capacity of ${group.memberCount} members.`);
+      }
+
+      const nowIso = new Date().toISOString();
+      const newEnrollment = {
+        id: `ENR-${Date.now()}`,
+        groupId,
+        memberId,
+        joinedAt: nowIso.slice(0, 10),
+        status: 'active',
+      };
+
+      setEnrollments((prev) => [...prev, newEnrollment]);
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === memberId
+            ? {
+                ...m,
+                activityHistory: [
+                  {
+                    id: `MH-${Date.now()}`,
+                    title: `Assigned to ${group.name} (${group.type} Chit)`,
+                    timestamp: nowIso,
+                  },
+                  ...(m.activityHistory || []),
+                ],
+              }
+            : m
+        )
+      );
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Member assigned to ${group.name}`,
+          detail: `${member.fullName} added to ${group.id}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+    },
+    [admin.name, enrollments, groups, members]
+  );
+
+  const removeMemberFromGroup = useCallback(
+    (groupId, memberId) => {
+      const group = groups.find((g) => g.id === groupId);
+      const member = members.find((m) => m.id === memberId);
+      if (!group || !member) return;
+
+      const nowIso = new Date().toISOString();
+      setEnrollments((prev) =>
+        prev.filter((e) => !(e.groupId === groupId && e.memberId === memberId))
+      );
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === memberId
+            ? {
+                ...m,
+                activityHistory: [
+                  {
+                    id: `MH-${Date.now()}`,
+                    title: `Removed from ${group.name}`,
+                    timestamp: nowIso,
+                  },
+                  ...(m.activityHistory || []),
+                ],
+              }
+            : m
+        )
+      );
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Member removed from ${group.name}`,
+          detail: `${member.fullName} unassigned from ${group.id}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+    },
+    [admin.name, groups, members]
+  );
+
+  // --- Phase 2 Payment & Mock Reminder Actions ---
   const recordPayment = useCallback(
     ({ scheduleId, amount, paymentMethod, referenceNumber, notes }) => {
       const target = schedules.find((s) => s.id === scheduleId);
@@ -234,7 +741,10 @@ export function DashboardProvider({ children }) {
   const value = useMemo(
     () => ({
       admin,
+      members,
+      memberMetrics,
       groups,
+      enrollments,
       schedules,
       openSchedules,
       transactions,
@@ -245,6 +755,13 @@ export function DashboardProvider({ children }) {
       notifications,
       unreadNotificationCount,
       activities,
+      createMember,
+      updateMember,
+      toggleMemberStatus,
+      createGroup,
+      updateGroup,
+      assignMemberToGroup,
+      removeMemberFromGroup,
       recordPayment,
       queueMockReminder,
       markNotificationRead,
@@ -255,18 +772,28 @@ export function DashboardProvider({ children }) {
       admin,
       allocations,
       analyticsSeries,
+      assignMemberToGroup,
+      createGroup,
+      createMember,
+      enrollments,
       groups,
       markAllNotificationsRead,
       markNotificationRead,
+      memberMetrics,
+      members,
       metrics,
       notifications,
       openSchedules,
       payouts,
       queueMockReminder,
       recordPayment,
+      removeMemberFromGroup,
       schedules,
+      toggleMemberStatus,
       transactions,
       unreadNotificationCount,
+      updateGroup,
+      updateMember,
     ]
   );
 
