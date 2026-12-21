@@ -5,6 +5,7 @@ export const APP_ROUTES = {
   MONTHLY_COLLECTIONS: '/collections',
   INITIAL_PAYMENTS: '/initial-payments',
   AUCTIONS_RECIPIENTS: '/auctions',
+  DIVIDENDS: '/dividends',
   PAYOUTS: '/payouts',
   NOTIFICATIONS: '/notifications',
   REPORTS: '/reports',

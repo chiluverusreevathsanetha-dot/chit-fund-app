@@ -7,11 +7,15 @@ import {
   INITIAL_ACTIVITIES,
   INITIAL_ADMIN_PROFILE,
   INITIAL_ALLOCATIONS,
+  INITIAL_AUCTIONS,
+  INITIAL_DIVIDENDS,
   INITIAL_ENROLLMENTS,
+  INITIAL_FRIENDSHIP_RECIPIENTS,
   INITIAL_GROUPS,
   INITIAL_INITIAL_OBLIGATIONS,
   INITIAL_INSTALLMENT_SCHEDULES,
   INITIAL_MEMBERS,
+  INITIAL_NOTIFICATION_QUEUE,
   INITIAL_NOTIFICATIONS,
   INITIAL_PAYOUTS,
   INITIAL_TRANSACTIONS,
@@ -37,6 +41,26 @@ import {
   processPaymentTransaction,
   toPaise,
 } from '../domain/financialLedger';
+import {
+  applyAuctionCorrectionRecord,
+  approvePayoutRecord,
+  assignFriendshipRecipientRecord,
+  confirmPayoutDisbursement,
+  createAuctionCycleRecord,
+  evaluateAuctionEligibility,
+  finalizeAuctionRecord,
+  generateDividendRecord,
+  generatePayoutFromSource,
+  markPayoutFailedRecord,
+  retryFailedPayoutRecord,
+  updateFriendshipRecipientRecord,
+} from '../domain/auctionDividendEngine';
+import {
+  advanceSimulatedNotification,
+  cancelQueuedNotification,
+  queueSimulatedNotification,
+  retryFailedNotification,
+} from '../domain/notificationEngine';
 import { formatCurrency } from '../utils/formatters';
 
 const DashboardContext = createContext(null);
@@ -50,7 +74,13 @@ export function DashboardProvider({ children }) {
   const [rawInitialObligations, setRawInitialObligations] = useState(INITIAL_INITIAL_OBLIGATIONS);
   const [transactions, setTransactions] = useState(INITIAL_TRANSACTIONS);
   const [allocations, setAllocations] = useState(INITIAL_ALLOCATIONS);
-  const [payouts] = useState(INITIAL_PAYOUTS);
+  const [auctions, setAuctions] = useState(INITIAL_AUCTIONS);
+  const [friendshipRecipients, setFriendshipRecipients] = useState(
+    INITIAL_FRIENDSHIP_RECIPIENTS
+  );
+  const [dividends, setDividends] = useState(INITIAL_DIVIDENDS);
+  const [payouts, setPayouts] = useState(INITIAL_PAYOUTS);
+  const [notificationQueue, setNotificationQueue] = useState(INITIAL_NOTIFICATION_QUEUE);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [activities, setActivities] = useState(INITIAL_ACTIVITIES);
 
@@ -937,13 +967,40 @@ export function DashboardProvider({ children }) {
         throw new Error('Target obligation was not found.');
       }
 
+      const member = members.find((m) => m.id === target.memberId) || {
+        id: target.memberId,
+        fullName: target.memberName,
+        phone: target.memberPhone,
+      };
+      const group = groups.find((g) => g.id === target.groupId) || {
+        id: target.groupId,
+        name: target.groupName,
+      };
+
       const nowIso = new Date().toISOString();
       const remaining = target.remainingBalance;
+      const category = target.status === 'overdue' ? 'overdue_due' : 'upcoming_due';
+
+      const queuedEntry = queueSimulatedNotification({
+        category,
+        channel,
+        member,
+        group,
+        contextKey: `${target.id}-${Date.now()}`,
+        message:
+          message?.trim() ||
+          `Reminder for ${target.groupName}: installment balance is due on ${target.dueDate}.`,
+        existingQueue: notificationQueue,
+        actor: admin.name,
+        nowIso,
+      });
+
+      setNotificationQueue((prev) => [queuedEntry, ...prev]);
 
       setActivities((prev) => [
         {
           id: `ACT-${Date.now()}`,
-          title: `Simulated ${channel} reminder logged`,
+          title: `Simulated ${channel} reminder queued (${queuedEntry.id})`,
           detail: `${target.memberName} (${target.memberPhone}) · Balance ${formatCurrency(
             remaining
           )} · Mock mode only`,
@@ -960,9 +1017,7 @@ export function DashboardProvider({ children }) {
           title: `Mock ${channel} reminder queued`,
           description:
             message?.trim() ||
-            `Queued simulated ${channel} reminder for ${target.memberName} (${formatCurrency(
-              remaining
-            )} due). Live delivery starts in Phase 9.`,
+            `Queued simulated ${channel} reminder for ${target.memberName}. Live delivery starts in Phase 9.`,
           category: 'reminder',
           createdAt: nowIso,
           read: false,
@@ -970,8 +1025,726 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+
+      return queuedEntry;
     },
-    [admin.name, initialObligations, schedules]
+    [admin.name, groups, initialObligations, members, notificationQueue, schedules]
+  );
+
+  // --- Phase 5: Auctions, Eligibility, Dividends, Recipients, Payouts & Notification Center ---
+  const createAuctionCycle = useCallback(
+    ({ groupId, cycleNumber, auctionDate, notes }) => {
+      const group = groups.find((g) => g.id === groupId);
+      const nowIso = new Date().toISOString();
+      const created = createAuctionCycleRecord({
+        group,
+        cycleNumber,
+        auctionDate,
+        notes,
+        existingAuctions: auctions,
+        nowIso,
+      });
+
+      setAuctions((prev) => [created, ...prev]);
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Auction cycle created (${created.id})`,
+          detail: `${group.name} · Cycle ${created.cycleNumber} scheduled for ${created.auctionDate}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+      return created;
+    },
+    [admin.name, auctions, groups]
+  );
+
+  const updateAuctionDraft = useCallback(
+    (auctionId, { auctionDate, status, notes }) => {
+      const existing = auctions.find((a) => a.id === auctionId);
+      if (!existing) throw new Error('Auction record not found.');
+      if (existing.status === 'completed') {
+        throw new Error('Completed auctions cannot be silently edited. Use traceable correction.');
+      }
+
+      const nextStatus = status || existing.status;
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...existing,
+        auctionDate: auctionDate || existing.auctionDate,
+        status: nextStatus,
+        notes: notes !== undefined ? String(notes).trim() : existing.notes,
+      };
+
+      setAuctions((prev) => prev.map((a) => (a.id === auctionId ? updated : a)));
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Auction ${auctionId} updated (${nextStatus})`,
+          detail: `${existing.groupName} · Cycle ${existing.cycleNumber}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, auctions]
+  );
+
+  const confirmAuctionResult = useCallback(
+    ({
+      auctionId,
+      winnerId,
+      winningBidDiscount,
+      deductions = 0,
+      adjustments = 0,
+      customRecipientCount = null,
+      exceptions = {},
+      notes = '',
+      autoGenerateRecords = true,
+    }) => {
+      const auction = auctions.find((a) => a.id === auctionId);
+      if (!auction) throw new Error('Auction cycle not found.');
+      const group = groups.find((g) => g.id === auction.groupId);
+      const winnerMember = members.find((m) => m.id === winnerId);
+
+      const eligibilityList = evaluateAuctionEligibility({
+        group,
+        cycleNumber: auction.cycleNumber,
+        members,
+        enrollments,
+        auctions,
+        schedules,
+        exceptions,
+      });
+      const eligibilityEntry = eligibilityList.find((e) => e.memberId === winnerId);
+      const priorPrizedCount = auctions.filter(
+        (a) =>
+          a.groupId === group.id &&
+          a.status === 'completed' &&
+          Number(a.cycleNumber) !== Number(auction.cycleNumber)
+      ).length;
+
+      const nowIso = new Date().toISOString();
+      const finalized = finalizeAuctionRecord({
+        auction,
+        group,
+        winnerMember,
+        eligibilityEntry,
+        winningBidDiscount,
+        deductions,
+        adjustments,
+        priorPrizedCount,
+        customRecipientCount,
+        notes,
+        confirmedBy: admin.name,
+        nowIso,
+      });
+
+      setAuctions((prev) => prev.map((a) => (a.id === auctionId ? finalized : a)));
+
+      let generatedDividend = null;
+      let generatedPayout = null;
+
+      if (autoGenerateRecords) {
+        const hasDiv = dividends.some(
+          (d) =>
+            d.auctionId === finalized.id ||
+            (d.groupId === finalized.groupId && d.cycleNumber === finalized.cycleNumber)
+        );
+        if (!hasDiv) {
+          generatedDividend = generateDividendRecord({
+            auction: finalized,
+            existingDividends: dividends,
+            nowIso,
+          });
+          setDividends((prev) => [generatedDividend, ...prev]);
+        }
+
+        const hasPayout = payouts.some(
+          (p) =>
+            p.groupId === finalized.groupId &&
+            p.cycleNumber === finalized.cycleNumber &&
+            p.status !== 'failed'
+        );
+        if (!hasPayout) {
+          generatedPayout = generatePayoutFromSource({
+            sourceType: 'auction',
+            sourceRecord: finalized,
+            existingPayouts: payouts,
+            createdBy: admin.name,
+            nowIso,
+          });
+          setPayouts((prev) => [generatedPayout, ...prev]);
+        }
+      }
+
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Auction confirmed (${finalized.id})`,
+          detail: `${finalized.groupName} Cycle ${finalized.cycleNumber} · Winner: ${
+            finalized.winnerName
+          } · Discount ${formatCurrency(finalized.winningBidDiscount)}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'payout',
+        },
+        ...prev,
+      ]);
+
+      return { auction: finalized, dividend: generatedDividend, payout: generatedPayout };
+    },
+    [admin.name, auctions, dividends, enrollments, groups, members, payouts, schedules]
+  );
+
+  const correctCompletedAuction = useCallback(
+    ({ auctionId, winnerId, winningBidDiscount, deductions = 0, adjustments = 0, reason }) => {
+      const auction = auctions.find((a) => a.id === auctionId);
+      if (!auction) throw new Error('Auction not found.');
+      const group = groups.find((g) => g.id === auction.groupId);
+      const winnerMember = members.find((m) => m.id === winnerId);
+      const priorPrizedCount = auctions.filter(
+        (a) =>
+          a.groupId === group.id &&
+          a.status === 'completed' &&
+          Number(a.cycleNumber) !== Number(auction.cycleNumber)
+      ).length;
+
+      const nowIso = new Date().toISOString();
+      const linkedPayout = payouts.find(
+        (p) =>
+          p.groupId === auction.groupId &&
+          Number(p.cycleNumber) === Number(auction.cycleNumber) &&
+          p.status !== 'failed'
+      );
+      if (linkedPayout && (linkedPayout.status === 'approved' || linkedPayout.status === 'disbursed')) {
+        throw new Error(
+          `Cannot apply auction correction after payout ${linkedPayout.id} is ${linkedPayout.status}.`
+        );
+      }
+
+      const corrected = applyAuctionCorrectionRecord({
+        auction,
+        group,
+        winnerMember,
+        winningBidDiscount,
+        deductions,
+        adjustments,
+        priorPrizedCount,
+        reason,
+        correctedBy: admin.name,
+        nowIso,
+      });
+
+      setAuctions((prev) => prev.map((a) => (a.id === auctionId ? corrected : a)));
+
+      // Synchronize linked unconfirmed dividend & pending payout if present
+      if (corrected.calculationSnapshot) {
+        const snap = corrected.calculationSnapshot;
+        setDividends((prev) =>
+          prev.map((d) =>
+            d.auctionId === corrected.id && d.allocationStatus === 'pending_review'
+              ? {
+                  ...d,
+                  dividendPool: snap.outputs.netDividendPool,
+                  eligibleMemberCount: snap.inputs.recipientCount,
+                  dividendPerMember: snap.outputs.dividendPerMember,
+                  totalDistributed: snap.outputs.totalDistributed,
+                  unallocatedRemainder: snap.outputs.unallocatedRemainder,
+                  calculationSnapshot: snap,
+                }
+              : d
+          )
+        );
+        setPayouts((prev) =>
+          prev.map((p) =>
+            p.sourceId === corrected.id && p.status === 'pending'
+              ? {
+                  ...p,
+                  recipientId: corrected.winnerId,
+                  recipientName: corrected.winnerName,
+                  commissionAndDeductions:
+                    snap.inputs.winningBidDiscount + snap.inputs.deductions,
+                  amount: snap.outputs.netPayableAmount,
+                  netPayableAmount: snap.outputs.netPayableAmount,
+                  attemptHistory: [
+                    {
+                      id: `PA-${Date.now()}`,
+                      status: 'pending',
+                      note: `Synchronized with auction correction on ${corrected.id}: ${reason.trim()}`,
+                      actor: admin.name,
+                      timestamp: nowIso,
+                    },
+                    ...(p.attemptHistory || []),
+                  ],
+                }
+              : p
+          )
+        );
+      }
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Traceable auction correction (${corrected.id})`,
+          detail: `${corrected.groupName} Cycle ${corrected.cycleNumber} · Reason: ${reason.trim()}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+      return corrected;
+    },
+    [admin.name, auctions, groups, members]
+  );
+
+  const generateDividendForAuction = useCallback(
+    (auctionId) => {
+      const auction = auctions.find((a) => a.id === auctionId);
+      const nowIso = new Date().toISOString();
+      const div = generateDividendRecord({
+        auction,
+        existingDividends: dividends,
+        nowIso,
+      });
+      setDividends((prev) => [div, ...prev]);
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Dividend record generated (${div.id})`,
+          detail: `${div.groupName} Cycle ${div.cycleNumber} · ${formatCurrency(
+            div.dividendPerMember
+          )} per member`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+      return div;
+    },
+    [admin.name, auctions, dividends]
+  );
+
+  const confirmDividendRecord = useCallback(
+    (dividendId) => {
+      const target = dividends.find((d) => d.id === dividendId);
+      if (!target) throw new Error('Dividend record not found.');
+      if (target.allocationStatus === 'confirmed') return target;
+
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...target,
+        allocationStatus: 'confirmed',
+        confirmedBy: admin.name,
+        confirmedAt: nowIso,
+      };
+      setDividends((prev) => prev.map((d) => (d.id === dividendId ? updated : d)));
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Dividend confirmed (${updated.id})`,
+          detail: `${updated.groupName} Cycle ${updated.cycleNumber} · Pool ${formatCurrency(
+            updated.dividendPool
+          )}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, dividends]
+  );
+
+  const assignFriendshipRecipient = useCallback(
+    ({ groupId, cycleNumber, memberId, scheduledDate, notes, autoGeneratePayout = true }) => {
+      const group = groups.find((g) => g.id === groupId);
+      const member = members.find((m) => m.id === memberId);
+      const nowIso = new Date().toISOString();
+
+      const rec = assignFriendshipRecipientRecord({
+        group,
+        cycleNumber,
+        member,
+        scheduledDate,
+        existingRecipients: friendshipRecipients,
+        notes,
+        assignedBy: admin.name,
+        nowIso,
+      });
+
+      setFriendshipRecipients((prev) => [rec, ...prev]);
+
+      if (autoGeneratePayout) {
+        const hasPayout = payouts.some(
+          (p) =>
+            p.groupId === rec.groupId &&
+            p.cycleNumber === rec.cycleNumber &&
+            p.status !== 'failed'
+        );
+        if (!hasPayout) {
+          const newPayout = generatePayoutFromSource({
+            sourceType: 'friendship',
+            sourceRecord: rec,
+            existingPayouts: payouts,
+            createdBy: admin.name,
+            nowIso,
+          });
+          setPayouts((prev) => [newPayout, ...prev]);
+        }
+      }
+
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Friendship recipient assigned (${rec.id})`,
+          detail: `${rec.groupName} Cycle ${rec.cycleNumber} · ${rec.recipientName}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'payout',
+        },
+        ...prev,
+      ]);
+      return rec;
+    },
+    [admin.name, friendshipRecipients, groups, members, payouts]
+  );
+
+  const changeFriendshipRecipient = useCallback(
+    ({ recipientRecordId, newMemberId, reason }) => {
+      const existing = friendshipRecipients.find((r) => r.id === recipientRecordId);
+      const newMember = members.find((m) => m.id === newMemberId);
+      const nowIso = new Date().toISOString();
+
+      const linkedPayout = existing
+        ? payouts.find(
+            (p) =>
+              p.groupId === existing.groupId &&
+              Number(p.cycleNumber) === Number(existing.cycleNumber) &&
+              p.status !== 'failed'
+          )
+        : null;
+      if (linkedPayout && (linkedPayout.status === 'approved' || linkedPayout.status === 'disbursed')) {
+        throw new Error(
+          `Cannot change recipient after payout ${linkedPayout.id} is ${linkedPayout.status}.`
+        );
+      }
+
+      const updated = updateFriendshipRecipientRecord({
+        recipientRecord: existing,
+        newMember,
+        reason,
+        existingRecipients: friendshipRecipients,
+        updatedBy: admin.name,
+        nowIso,
+      });
+
+      setFriendshipRecipients((prev) =>
+        prev.map((r) => (r.id === recipientRecordId ? updated : r))
+      );
+
+      // Keep linked Pending payout synchronized with authorized recipient change
+      setPayouts((prev) =>
+        prev.map((p) =>
+          p.sourceType === 'friendship' &&
+          p.sourceId === updated.id &&
+          p.status === 'pending'
+            ? {
+                ...p,
+                recipientId: updated.recipientId,
+                recipientName: updated.recipientName,
+                attemptHistory: [
+                  {
+                    id: `PA-${Date.now()}`,
+                    status: 'pending',
+                    note: `Recipient updated to ${updated.recipientName} (${reason.trim()})`,
+                    actor: admin.name,
+                    timestamp: nowIso,
+                  },
+                  ...(p.attemptHistory || []),
+                ],
+              }
+            : p
+        )
+      );
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Recipient changed (${updated.id})`,
+          detail: `${updated.groupName} Cycle ${updated.cycleNumber} → ${updated.recipientName} (${reason.trim()})`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, friendshipRecipients, members]
+  );
+
+  const generatePayout = useCallback(
+    ({ sourceType, sourceId, dueDate }) => {
+      const sourceRecord =
+        sourceType === 'auction'
+          ? auctions.find((a) => a.id === sourceId)
+          : friendshipRecipients.find((r) => r.id === sourceId);
+      const nowIso = new Date().toISOString();
+      const created = generatePayoutFromSource({
+        sourceType,
+        sourceRecord,
+        dueDate,
+        existingPayouts: payouts,
+        createdBy: admin.name,
+        nowIso,
+      });
+
+      setPayouts((prev) => [created, ...prev]);
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Payout generated (${created.id})`,
+          detail: `${created.recipientName} · ${created.groupName} · ${formatCurrency(
+            created.netPayableAmount
+          )} (Pending)`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'payout',
+        },
+        ...prev,
+      ]);
+      return created;
+    },
+    [admin.name, auctions, friendshipRecipients, payouts]
+  );
+
+  const approvePayout = useCallback(
+    (payoutId) => {
+      const target = payouts.find((p) => p.id === payoutId);
+      const nowIso = new Date().toISOString();
+      const updated = approvePayoutRecord({
+        payout: target,
+        approvedBy: admin.name,
+        nowIso,
+      });
+      setPayouts((prev) => prev.map((p) => (p.id === payoutId ? updated : p)));
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Payout approved (${updated.id})`,
+          detail: `${updated.recipientName} · ${formatCurrency(updated.netPayableAmount)}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'payout',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, payouts]
+  );
+
+  const disbursePayout = useCallback(
+    ({ payoutId, paymentMethod, referenceNumber, payoutDate, notes }) => {
+      const target = payouts.find((p) => p.id === payoutId);
+      const nowIso = new Date().toISOString();
+      const updated = confirmPayoutDisbursement({
+        payout: target,
+        paymentMethod,
+        referenceNumber,
+        payoutDate,
+        notes,
+        confirmedBy: admin.name,
+        nowIso,
+      });
+      setPayouts((prev) => prev.map((p) => (p.id === payoutId ? updated : p)));
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Payout disbursed (${updated.id})`,
+          detail: `${updated.recipientName} · ${formatCurrency(updated.netPayableAmount)} via ${
+            updated.paymentMethod
+          } (${updated.referenceNumber})`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'payout',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, payouts]
+  );
+
+  const failPayout = useCallback(
+    ({ payoutId, failureReason }) => {
+      const target = payouts.find((p) => p.id === payoutId);
+      const nowIso = new Date().toISOString();
+      const updated = markPayoutFailedRecord({
+        payout: target,
+        failureReason,
+        actor: admin.name,
+        nowIso,
+      });
+      setPayouts((prev) => prev.map((p) => (p.id === payoutId ? updated : p)));
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Payout marked failed (${updated.id})`,
+          detail: `${updated.recipientName} · ${failureReason.trim()}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'payout',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, payouts]
+  );
+
+  const retryPayout = useCallback(
+    (payoutId) => {
+      const target = payouts.find((p) => p.id === payoutId);
+      const nowIso = new Date().toISOString();
+      const updated = retryFailedPayoutRecord({
+        payout: target,
+        actor: admin.name,
+        nowIso,
+      });
+      setPayouts((prev) => prev.map((p) => (p.id === payoutId ? updated : p)));
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Failed payout re-queued (${updated.id})`,
+          detail: `${updated.recipientName} · Returned to Pending for approval`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'payout',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, payouts]
+  );
+
+  const queueNotification = useCallback(
+    ({ category, channel, memberId, groupId, contextKey, message }) => {
+      const member = members.find((m) => m.id === memberId);
+      const group = groups.find((g) => g.id === groupId) || null;
+      const nowIso = new Date().toISOString();
+      const entry = queueSimulatedNotification({
+        category,
+        channel,
+        member,
+        group,
+        contextKey,
+        message,
+        existingQueue: notificationQueue,
+        actor: admin.name,
+        nowIso,
+      });
+
+      setNotificationQueue((prev) => [entry, ...prev]);
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Simulated ${channel} queued (${entry.id})`,
+          detail: `${entry.recipientName} · ${entry.groupName} (Mock mode)`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'reminder',
+        },
+        ...prev,
+      ]);
+      return entry;
+    },
+    [admin.name, groups, members, notificationQueue]
+  );
+
+  const simulateNotificationState = useCallback(
+    ({ notificationId, targetStatus, failureReason }) => {
+      const target = notificationQueue.find((n) => n.id === notificationId);
+      const nowIso = new Date().toISOString();
+      const updated = advanceSimulatedNotification({
+        notification: target,
+        targetStatus,
+        failureReason,
+        actor: 'Mock Queue Simulator',
+        nowIso,
+      });
+      setNotificationQueue((prev) =>
+        prev.map((n) => (n.id === notificationId ? updated : n))
+      );
+      return updated;
+    },
+    [notificationQueue]
+  );
+
+  const retryNotification = useCallback(
+    (notificationId) => {
+      const target = notificationQueue.find((n) => n.id === notificationId);
+      const nowIso = new Date().toISOString();
+      const updated = retryFailedNotification({
+        notification: target,
+        actor: admin.name,
+        nowIso,
+      });
+      setNotificationQueue((prev) =>
+        prev.map((n) => (n.id === notificationId ? updated : n))
+      );
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Notification retry queued (${updated.id})`,
+          detail: `${updated.recipientName} · Attempt #${updated.retryCount} (Mock mode)`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'reminder',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, notificationQueue]
+  );
+
+  const cancelNotification = useCallback(
+    ({ notificationId, reason }) => {
+      const target = notificationQueue.find((n) => n.id === notificationId);
+      const nowIso = new Date().toISOString();
+      const updated = cancelQueuedNotification({
+        notification: target,
+        reason,
+        actor: admin.name,
+        nowIso,
+      });
+      setNotificationQueue((prev) =>
+        prev.map((n) => (n.id === notificationId ? updated : n))
+      );
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: `Notification cancelled (${updated.id})`,
+          detail: `${updated.recipientName} · ${reason || 'Cancelled by organizer'}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'reminder',
+        },
+        ...prev,
+      ]);
+      return updated;
+    },
+    [admin.name, notificationQueue]
   );
 
   const markNotificationRead = useCallback((id) => {
@@ -1009,7 +1782,11 @@ export function DashboardProvider({ children }) {
       openObligations,
       transactions,
       allocations,
+      auctions,
+      friendshipRecipients,
+      dividends,
       payouts,
+      notificationQueue,
       analyticsSeries,
       metrics,
       notifications,
@@ -1028,6 +1805,23 @@ export function DashboardProvider({ children }) {
       recordPayment,
       reverseTransaction,
       isReversed,
+      createAuctionCycle,
+      updateAuctionDraft,
+      confirmAuctionResult,
+      correctCompletedAuction,
+      generateDividendForAuction,
+      confirmDividendRecord,
+      assignFriendshipRecipient,
+      changeFriendshipRecipient,
+      generatePayout,
+      approvePayout,
+      disbursePayout,
+      failPayout,
+      retryPayout,
+      queueNotification,
+      simulateNotificationState,
+      retryNotification,
+      cancelNotification,
       queueMockReminder,
       markNotificationRead,
       markAllNotificationsRead,
@@ -1039,11 +1833,26 @@ export function DashboardProvider({ children }) {
       allocations,
       analyticsSeries,
       applyFutureScheduleChanges,
+      approvePayout,
+      assignFriendshipRecipient,
       assignMemberToGroup,
+      auctions,
+      cancelNotification,
+      changeFriendshipRecipient,
+      confirmAuctionResult,
+      confirmDividendRecord,
+      correctCompletedAuction,
+      createAuctionCycle,
       createGroup,
       createMember,
+      disbursePayout,
+      dividends,
       enrollments,
+      failPayout,
+      friendshipRecipients,
+      generateDividendForAuction,
       generateInitialObligationsForGroup,
+      generatePayout,
       generateSchedulesForGroup,
       groups,
       initialObligations,
@@ -1053,18 +1862,24 @@ export function DashboardProvider({ children }) {
       memberMetrics,
       members,
       metrics,
+      notificationQueue,
       notifications,
       openObligations,
       openSchedules,
       payouts,
       queueMockReminder,
+      queueNotification,
       recordPayment,
       removeMemberFromGroup,
+      retryNotification,
+      retryPayout,
       reverseTransaction,
       schedules,
+      simulateNotificationState,
       toggleMemberStatus,
       transactions,
       unreadNotificationCount,
+      updateAuctionDraft,
       updateGroup,
       updateMember,
     ]

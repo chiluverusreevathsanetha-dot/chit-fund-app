@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowDownLeft,
+  ArrowUpRight,
   Bell,
   Clock,
   Eye,
@@ -9,6 +11,7 @@ import {
   Send,
   Wallet,
 } from 'lucide-react';
+import { APP_ROUTES } from '../constants/routes';
 import {
   Button,
   Card,
@@ -53,14 +56,18 @@ const ACTIVITY_ICON = {
 };
 
 export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
+  const navigate = useNavigate();
   const { addToast } = useToast();
   const {
     analyticsSeries,
     activities,
     allocations,
     allObligations,
+    auctions,
+    dividends,
     isReversed,
     metrics,
+    notificationQueue,
     openObligations,
     openSchedules,
     payouts,
@@ -480,6 +487,173 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
             </CardContent>
           </Card>
         </div>
+      </div>
+
+      {/* Phase 5 Synchronized Operations Summary: Auctions, Dividends, Payouts & Mock Queue */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Upcoming Auctions & Recent Results */}
+        <Card className="flex flex-col">
+          <CardHeader
+            action={
+              <button
+                type="button"
+                onClick={() => navigate(APP_ROUTES.AUCTIONS_RECIPIENTS)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+              >
+                Auctions
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </button>
+            }
+          >
+            <CardTitle>Auctions & dividends</CardTitle>
+            <CardDescription>Upcoming cycles, results, and dividend pools</CardDescription>
+          </CardHeader>
+          <CardContent className="flex-1 space-y-3 text-xs">
+            {auctions
+              .filter((a) => a.status === 'open' || a.status === 'scheduled')
+              .slice(0, 2)
+              .map((auc) => (
+                <div
+                  key={auc.id}
+                  className="flex items-center justify-between gap-2 rounded-control border border-border bg-canvas px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink-primary">
+                      {auc.groupName} · Cycle {auc.cycleNumber}
+                    </p>
+                    <p className="text-[11px] text-ink-secondary">
+                      Scheduled {formatDate(auc.auctionDate)}
+                    </p>
+                  </div>
+                  <StatusBadge status={auc.status} />
+                </div>
+              ))}
+
+            <div className="border-t border-border pt-2.5">
+              <div className="flex items-center justify-between text-[11px] text-ink-secondary">
+                <span>Recent dividend allocations</span>
+                <button
+                  type="button"
+                  onClick={() => navigate(APP_ROUTES.DIVIDENDS)}
+                  className="font-medium text-brand hover:underline"
+                >
+                  View all ({dividends.length})
+                </button>
+              </div>
+              <ul className="mt-2 space-y-2">
+                {dividends.slice(0, 2).map((div) => (
+                  <li key={div.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate text-ink-primary">
+                      {div.groupName} C{div.cycleNumber} · {formatCurrency(div.dividendPerMember)}/mem
+                    </span>
+                    <StatusBadge status={div.allocationStatus} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Payouts Sync Card */}
+        <Card className="flex flex-col">
+          <CardHeader
+            action={
+              <button
+                type="button"
+                onClick={() => navigate(APP_ROUTES.PAYOUTS)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+              >
+                Payouts
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </button>
+            }
+          >
+            <CardTitle>Payout queue</CardTitle>
+            <CardDescription>Pending approval, approved & failed disbursements</CardDescription>
+          </CardHeader>
+          <CardContent className="flex-1 space-y-2.5 text-xs">
+            {payouts
+              .filter((p) => p.status !== 'disbursed')
+              .slice(0, 3)
+              .map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 rounded-control border border-border bg-canvas px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink-primary">{p.recipientName}</p>
+                    <p className="truncate text-[11px] text-ink-secondary">
+                      {p.groupName} · Cycle {p.cycleNumber} ·{' '}
+                      <span className="font-semibold text-ink-primary tabular-nums">
+                        {formatCurrency(p.netPayableAmount ?? p.amount)}
+                      </span>
+                    </p>
+                  </div>
+                  <StatusBadge status={p.status} />
+                </div>
+              ))}
+          </CardContent>
+        </Card>
+
+        {/* Notification Queue Summary Card */}
+        <Card className="flex flex-col">
+          <CardHeader
+            action={
+              <button
+                type="button"
+                onClick={() => navigate(APP_ROUTES.NOTIFICATIONS)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+              >
+                Notification center
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </button>
+            }
+          >
+            <CardTitle>Notification queue (mock)</CardTitle>
+            <CardDescription>Simulated SMS & WhatsApp queue summary</CardDescription>
+          </CardHeader>
+          <CardContent className="flex-1 space-y-3 text-xs">
+            <div className="grid grid-cols-3 gap-2 rounded-control border border-border bg-canvas p-3 text-center">
+              <div>
+                <p className="text-[11px] text-ink-secondary">Queued</p>
+                <p className="mt-0.5 text-base font-semibold text-ink-primary tabular-nums">
+                  {
+                    notificationQueue.filter(
+                      (n) => n.status === 'queued' || n.status === 'processing'
+                    ).length
+                  }
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-ink-secondary">Simulated</p>
+                <p className="mt-0.5 text-base font-semibold text-[#116B49] tabular-nums">
+                  {
+                    notificationQueue.filter(
+                      (n) => n.status === 'sent_simulated' || n.status === 'delivered_simulated'
+                    ).length
+                  }
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-ink-secondary">Failed</p>
+                <p className="mt-0.5 text-base font-semibold text-status-danger tabular-nums">
+                  {notificationQueue.filter((n) => n.status === 'failed').length}
+                </p>
+              </div>
+            </div>
+
+            <ul className="space-y-2">
+              {notificationQueue.slice(0, 2).map((n) => (
+                <li key={n.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate text-ink-primary">
+                    {n.recipientName} · {n.channel}
+                  </span>
+                  <StatusBadge status={n.status} />
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
       </div>
 
       {/* Interactive Modals & Drawers */}

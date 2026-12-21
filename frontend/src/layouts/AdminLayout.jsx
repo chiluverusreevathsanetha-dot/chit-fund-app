@@ -101,7 +101,9 @@ export function AdminLayout({ children, onSelectSearchResult }) {
   const searchRef = useRef(null);
 
   const currentNav =
-    NAV_ITEMS.find((item) => item.path === location.pathname) || NAV_ITEMS[0];
+    location.pathname === APP_ROUTES.DIVIDENDS
+      ? { label: 'Dividend Management' }
+      : NAV_ITEMS.find((item) => item.path === location.pathname) || NAV_ITEMS[0];
 
   useEffect(() => {
     setMobileMenuOpen(false);

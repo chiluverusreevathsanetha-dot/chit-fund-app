@@ -51,6 +51,51 @@ const STATUS_STYLES = {
     dot: 'bg-brand',
     label: 'Queued (mock)',
   },
+  processing: {
+    wrapper: 'bg-brand-subtle border-[#D3E0FA] text-[#2452BF]',
+    dot: 'bg-brand',
+    label: 'Processing (mock)',
+  },
+  sent_simulated: {
+    wrapper: 'bg-brand-subtle border-[#D3E0FA] text-[#2452BF]',
+    dot: 'bg-brand',
+    label: 'Sent (simulated)',
+  },
+  delivered_simulated: {
+    wrapper: 'bg-status-success-bg border-[#CBEAD9] text-[#116B49]',
+    dot: 'bg-status-success',
+    label: 'Delivered (simulated)',
+  },
+  cancelled: {
+    wrapper: 'bg-[#F1F4F8] border-border text-ink-secondary',
+    dot: 'bg-ink-secondary',
+    label: 'Cancelled',
+  },
+  scheduled: {
+    wrapper: 'bg-[#F1F4F8] border-border text-ink-primary',
+    dot: 'bg-ink-secondary',
+    label: 'Scheduled',
+  },
+  open: {
+    wrapper: 'bg-brand-subtle border-[#D3E0FA] text-[#2452BF]',
+    dot: 'bg-brand',
+    label: 'Open',
+  },
+  in_progress: {
+    wrapper: 'bg-status-warning-bg border-[#F3DFB5] text-[#8F6210]',
+    dot: 'bg-status-warning',
+    label: 'In progress',
+  },
+  pending_review: {
+    wrapper: 'bg-status-warning-bg border-[#F3DFB5] text-[#8F6210]',
+    dot: 'bg-status-warning',
+    label: 'Pending review',
+  },
+  confirmed: {
+    wrapper: 'bg-status-success-bg border-[#CBEAD9] text-[#116B49]',
+    dot: 'bg-status-success',
+    label: 'Confirmed',
+  },
   upcoming: {
     wrapper: 'bg-[#F1F4F8] border-border text-ink-primary',
     dot: 'bg-ink-secondary',

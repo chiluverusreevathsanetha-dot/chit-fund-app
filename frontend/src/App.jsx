@@ -9,30 +9,13 @@ import { MembersPage } from './pages/MembersPage';
 import { ChitGroupsPage } from './pages/ChitGroupsPage';
 import { CollectionsPage } from './pages/CollectionsPage';
 import { InitialPaymentsPage } from './pages/InitialPaymentsPage';
+import { AuctionsRecipientsPage } from './pages/AuctionsRecipientsPage';
+import { DividendsPage } from './pages/DividendsPage';
+import { PayoutsPage } from './pages/PayoutsPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { PlannedRoutePage } from './pages/PlannedRoutePage';
 
 const PLANNED_MODULES = [
-  {
-    path: APP_ROUTES.AUCTIONS_RECIPIENTS,
-    title: 'Auctions & Recipients',
-    phaseLabel: 'Scheduled for Phase 5',
-    summary:
-      'Monthly auction bid logging, configurable dividend calculations, winner eligibility, and Friendship Chit recipient rotation will be implemented in Phase 5.',
-  },
-  {
-    path: APP_ROUTES.PAYOUTS,
-    title: 'Payouts',
-    phaseLabel: 'Scheduled for Phase 5',
-    summary:
-      'Independent payout approval and disbursement tracking (pending, approved, disbursed, failed) with method and reference details will be implemented in Phase 5.',
-  },
-  {
-    path: APP_ROUTES.NOTIFICATIONS,
-    title: 'Notifications',
-    phaseLabel: 'Scheduled for Phase 5 & Phase 9',
-    summary:
-      'Manual and automated reminder logs with SMS (MSG91) and WhatsApp Business delivery status and retry tracking will be built in Phase 5 and connected in Phase 9.',
-  },
   {
     path: APP_ROUTES.REPORTS,
     title: 'Reports',
@@ -120,6 +103,10 @@ function AppShell() {
         />
         <Route path={APP_ROUTES.MONTHLY_COLLECTIONS} element={<CollectionsPage />} />
         <Route path={APP_ROUTES.INITIAL_PAYMENTS} element={<InitialPaymentsPage />} />
+        <Route path={APP_ROUTES.AUCTIONS_RECIPIENTS} element={<AuctionsRecipientsPage />} />
+        <Route path={APP_ROUTES.DIVIDENDS} element={<DividendsPage />} />
+        <Route path={APP_ROUTES.PAYOUTS} element={<PayoutsPage />} />
+        <Route path={APP_ROUTES.NOTIFICATIONS} element={<NotificationsPage />} />
         {PLANNED_MODULES.map((mod) => (
           <Route
             key={mod.path}
