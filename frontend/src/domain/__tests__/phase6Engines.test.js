@@ -16,6 +16,7 @@ import {
   buildPayoutReport,
   filterLedgerTransactions,
 } from '../reportsEngine.js';
+import { generateReceiptNumber } from '../financialLedger.js';
 import {
   INITIAL_APP_SETTINGS,
   validateSettings,
@@ -480,6 +481,16 @@ describe('Phase 6 Engines — Ledger, Reports, Audit, Settings, Reconciliation &
     assert.ok(badErrors.contactPhone);
     assert.ok(badErrors.receiptPrefix);
     assert.ok(badErrors.tablePageSize);
+
+    // Custom receipt prefix applies only to newly generated receipts; historical receipts stay untouched
+    const f = makePhase6Fixtures();
+    const beforeHistorical = f.transactions.map((t) => t.receiptNumber);
+    const nextReceipt = generateReceiptNumber(f.transactions, '2026-12-20', 'SLCF');
+    assert.equal(nextReceipt, 'SLCF-2612-049');
+    assert.deepEqual(
+      f.transactions.map((t) => t.receiptNumber),
+      beforeHistorical
+    );
   });
 
   it('Reconciliation: passes valid ledger and detects every simulated discrepancy', () => {

@@ -96,6 +96,7 @@ export async function buildPdfDocument({
     head,
     body,
     foot,
+    showFoot: 'lastPage',
     theme: 'grid',
     styles: {
       font: 'helvetica',
