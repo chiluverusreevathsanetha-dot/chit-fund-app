@@ -12,6 +12,7 @@ export function DataTable({
   emptyTitle = 'No records found',
   emptyDescription = 'Adjust your filters or add a new record to get started.',
   emptyAction,
+  tableClassName = 'min-w-[660px]',
   className,
 }) {
   if (loading) {
@@ -30,7 +31,7 @@ export function DataTable({
 
   return (
     <div className={cn('w-full overflow-x-auto', className)}>
-      <table className="w-full min-w-[660px] border-collapse text-left">
+      <table className={cn('w-full border-collapse text-left', tableClassName)}>
         <thead>
           <tr className="border-b border-border bg-[#FAFBFD]">
             {columns.map((col, colIdx) => (

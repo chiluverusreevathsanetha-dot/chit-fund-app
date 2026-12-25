@@ -482,26 +482,27 @@ export function SettingsPage() {
         <CardHeader action={<Database className="h-4 w-4 text-ink-secondary" strokeWidth={1.5} />}>
           <CardTitle>Data & safety notice</CardTitle>
           <CardDescription>
-            Storage boundary and Phase 8 persistence readiness
+            In-memory session storage notice & production readiness
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs leading-5 text-ink-secondary">
           <div className="rounded-control border border-[#F6D0D0] bg-status-danger-bg px-4 py-3 text-[#B33939]">
             <p className="font-semibold">
-              In-memory mock session active — do not use for live monetary records yet
+              In-memory session active — do not use for live monetary records yet
             </p>
             <ul className="mt-1.5 list-disc space-y-1 pl-4">
               <li>
                 All members, groups, installment schedules, payment allocations, reversals,
-                auctions, dividends, payouts, and audit logs live in browser memory during Phase 6.
+                auctions, dividends, payouts, and audit logs live in browser memory during this
+                local preview.
               </li>
               <li>
                 Refreshing or closing the browser tab resets in-memory session modifications back to
                 seeded demo fixtures.
               </li>
               <li>
-                No MongoDB production database backup or Redis job queue exists yet; persistent
-                storage and server-side idempotency enforcement are scheduled for Phase 8–9.
+                No persistent database backup or background message queue is active yet; persistent
+                database storage and gateway dispatch require server integration.
               </li>
             </ul>
           </div>

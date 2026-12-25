@@ -288,9 +288,9 @@ export function TransactionsPage() {
             items.push({ type: 'divider' });
             items.push({
               key: 'reverse',
-              label: 'Create compensating reversal',
+              label: 'Reverse payment',
               icon: RotateCcw,
-              danger: true,
+              variant: 'danger',
               onClick: () => setReversalTransaction(row),
             });
           }

@@ -49,12 +49,12 @@ const STATUS_STYLES = {
   queued: {
     wrapper: 'bg-brand-subtle border-[#D3E0FA] text-[#2452BF]',
     dot: 'bg-brand',
-    label: 'Queued (mock)',
+    label: 'Queued (simulated)',
   },
   processing: {
     wrapper: 'bg-brand-subtle border-[#D3E0FA] text-[#2452BF]',
     dot: 'bg-brand',
-    label: 'Processing (mock)',
+    label: 'Processing (simulated)',
   },
   sent_simulated: {
     wrapper: 'bg-brand-subtle border-[#D3E0FA] text-[#2452BF]',

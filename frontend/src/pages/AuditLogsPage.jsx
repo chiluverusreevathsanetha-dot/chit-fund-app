@@ -162,10 +162,9 @@ export function AuditLogsPage() {
       <div className="flex items-start gap-2.5 rounded-card border border-border bg-surface px-4 py-3 text-xs text-ink-secondary">
         <Lock className="mt-0.5 h-4 w-4 shrink-0 text-brand" strokeWidth={1.5} />
         <p className="leading-4">
-          <span className="font-semibold text-ink-primary">Append-only audit trail (Mock phase):</span>{' '}
-          Audit events cannot be edited or deleted in the UI. Corrections record a new audit event
-          with before/after snapshots. Phase 8 will persist this stream to MongoDB with server-side
-          request metadata and tamper-evident timestamps.
+          <span className="font-semibold text-ink-primary">Append-only audit trail (Local session):</span>{' '}
+          Audit events cannot be edited or deleted. Corrections append a new audit record
+          preserving complete before/after snapshots for traceability.
         </p>
       </div>
 

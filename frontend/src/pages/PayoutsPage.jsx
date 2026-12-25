@@ -476,7 +476,7 @@ export function PayoutsPage() {
         <Info className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
         <p className="leading-4">
           Strict payout separation: Winner selection and payout approval never mark funds
-          disbursed. Phase 5 records simulated payout confirmations locally without real bank
+          disbursed. Confirmations are recorded locally in this workspace without live bank
           transfers.
         </p>
       </div>

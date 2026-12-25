@@ -4,13 +4,13 @@ import { cn } from '../../utils/formatters';
 
 const VARIANT_CLASSES = {
   primary:
-    'bg-brand text-white border border-brand hover:bg-brand-hover hover:border-brand-hover focus-visible:ring-brand/30',
+    'bg-brand text-white border border-brand hover:bg-brand-hover hover:border-brand-hover focus-visible:ring-brand/30 disabled:bg-raised disabled:border-border disabled:text-ink-secondary',
   secondary:
-    'bg-surface text-ink-primary border border-border hover:bg-raised/60 hover:border-border-strong focus-visible:ring-brand/25',
+    'bg-surface text-ink-primary border border-border hover:bg-raised/60 hover:border-border-strong focus-visible:ring-brand/25 disabled:bg-canvas disabled:text-ink-secondary',
   ghost:
-    'bg-transparent text-ink-secondary border border-transparent hover:bg-raised/70 hover:text-ink-primary focus-visible:ring-brand/25',
+    'bg-transparent text-ink-secondary border border-transparent hover:bg-raised/70 hover:text-ink-primary focus-visible:ring-brand/25 disabled:opacity-50',
   danger:
-    'bg-status-danger text-white border border-status-danger hover:bg-[#C24141] hover:border-[#C24141] focus-visible:ring-status-danger/30',
+    'bg-status-danger text-white border border-status-danger hover:bg-[#C24141] hover:border-[#C24141] focus-visible:ring-status-danger/30 disabled:bg-raised disabled:border-border disabled:text-ink-secondary',
 };
 
 const SIZE_CLASSES = {
@@ -42,7 +42,7 @@ export const Button = forwardRef(function Button(
       type={type}
       disabled={isDisabled}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-fintech focus:outline-none focus-visible:ring-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55',
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-fintech focus:outline-none focus-visible:ring-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100',
         VARIANT_CLASSES[variant] || VARIANT_CLASSES.primary,
         SIZE_CLASSES[size] || SIZE_CLASSES.md,
         className

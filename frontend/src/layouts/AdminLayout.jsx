@@ -110,6 +110,15 @@ export function AdminLayout({ children, onSelectSearchResult }) {
   }, [location.pathname]);
 
   useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
     function handleOutside(event) {
       if (notifRef.current && !notifRef.current.contains(event.target)) {
         setNotifOpen(false);
@@ -234,7 +243,7 @@ export function AdminLayout({ children, onSelectSearchResult }) {
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close navigation"
-              className="flex h-8 w-8 items-center justify-center rounded-control text-[#B8C3D4] hover:bg-white/10 hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-control text-[#B8C3D4] hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
               <X className="h-4 w-4" strokeWidth={1.5} />
             </button>
@@ -261,36 +270,48 @@ export function AdminLayout({ children, onSelectSearchResult }) {
                       <NavLink
                         to={navItem.path}
                         end={navItem.path === APP_ROUTES.DASHBOARD}
-                        className={({ isActive }) =>
-                          cn(
+                        className={({ isActive }) => {
+                          const effectiveActive =
+                            isActive ||
+                            (navItem.key === 'auctions' &&
+                              location.pathname === APP_ROUTES.DIVIDENDS);
+                          return cn(
                             'group relative flex h-9 items-center gap-2.5 rounded-control px-3 text-sm font-medium transition-colors duration-150 ease-fintech focus:outline-none focus-visible:ring-2 focus-visible:ring-brand',
-                            isActive
+                            effectiveActive
                               ? 'bg-[#22334F] text-white'
                               : 'text-[#C2CDDE] hover:bg-white/[0.06] hover:text-white'
-                          )
-                        }
+                          );
+                        }}
                       >
-                        {({ isActive }) => (
-                          <>
-                            {isActive ? (
-                              <span
-                                className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-brand"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            <span className="flex w-5 shrink-0 items-center justify-center">
-                              <Icon
-                                className={cn(
-                                  'h-[18px] w-[18px]',
-                                  isActive ? 'text-white' : 'text-[#96A5BE] group-hover:text-white'
-                                )}
-                                strokeWidth={1.5}
-                                aria-hidden="true"
-                              />
-                            </span>
-                            <span className="truncate">{navItem.label}</span>
-                          </>
-                        )}
+                        {({ isActive }) => {
+                          const effectiveActive =
+                            isActive ||
+                            (navItem.key === 'auctions' &&
+                              location.pathname === APP_ROUTES.DIVIDENDS);
+                          return (
+                            <>
+                              {effectiveActive ? (
+                                <span
+                                  className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-brand"
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                              <span className="flex w-5 shrink-0 items-center justify-center">
+                                <Icon
+                                  className={cn(
+                                    'h-[18px] w-[18px]',
+                                    effectiveActive
+                                      ? 'text-white'
+                                      : 'text-[#96A5BE] group-hover:text-white'
+                                  )}
+                                  strokeWidth={1.5}
+                                  aria-hidden="true"
+                                />
+                              </span>
+                              <span className="truncate">{navItem.label}</span>
+                            </>
+                          );
+                        }}
                       </NavLink>
                     </li>
                   );
@@ -343,7 +364,7 @@ export function AdminLayout({ children, onSelectSearchResult }) {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="flex h-9 w-9 items-center justify-center rounded-control border border-border bg-surface text-ink-primary hover:bg-canvas lg:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-control border border-border bg-surface text-ink-primary hover:bg-canvas focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 lg:hidden"
             >
               <Menu className="h-4 w-4" strokeWidth={1.5} />
             </button>
@@ -552,9 +573,9 @@ export function AdminLayout({ children, onSelectSearchResult }) {
                       onClick={() => {
                         close();
                         addToast({
-                          title: 'Admin session active in Phase 2 preview',
+                          title: 'Single-admin session active',
                           description:
-                            'JWT login and logout enforcement will be connected in Phase 8.',
+                            'Full authentication and sign-out controls become active when connected to the server.',
                           variant: 'info',
                         });
                       }}

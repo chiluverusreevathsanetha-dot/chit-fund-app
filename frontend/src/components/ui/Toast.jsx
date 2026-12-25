@@ -64,7 +64,7 @@ export function ToastProvider({ children }) {
       <div
         aria-live="polite"
         aria-label="Notifications"
-        className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-full max-w-sm flex-col gap-2.5 px-4 sm:px-0"
+        className="pointer-events-none fixed bottom-4 right-4 z-[80] flex w-full max-w-sm flex-col gap-2.5 px-4 sm:px-0"
       >
         {toasts.map((toast) => {
           const style = TOAST_STYLES[toast.variant] || TOAST_STYLES.info;

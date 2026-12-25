@@ -248,7 +248,7 @@ export function RecordPaymentModal({
       description={
         step === 'confirm'
           ? 'Review allocation totals and reference details before creating the immutable receipt.'
-          : 'Create a PaymentTransaction and allocate received funds to one or more obligations.'
+          : 'Record an immutable payment receipt and allocate received funds to one or more obligations.'
       }
       size="lg"
       footer={
@@ -614,7 +614,7 @@ export function RecordPaymentModal({
           <div className="flex items-center justify-between rounded-control border border-border bg-canvas px-3 py-2 text-[11px] text-ink-secondary">
             <span className="flex items-center gap-1.5">
               <Info className="h-3.5 w-3.5" strokeWidth={1.5} />
-              Frontend idempotency guard active
+              Duplicate-submission protection active
             </span>
             <span className="font-mono">{idempotencyKey}</span>
           </div>

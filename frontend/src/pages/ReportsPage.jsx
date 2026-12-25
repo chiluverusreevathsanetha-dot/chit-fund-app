@@ -630,7 +630,7 @@ export function ReportsPage() {
         organizationName: orgName,
         sheetName: 'Notification Activity',
         title: 'Notification Activity Report (Simulated Mode)',
-        subtitle: 'Mock notification delivery queue — real SMS/WhatsApp provider integration begins in Phase 9',
+        subtitle: 'Local notification delivery queue (Simulation mode — external SMS/WhatsApp gateways inactive)',
         generatedAt,
         filename: `chitmanager-notification-report-${generatedAt}`,
         metadataPairs: [
@@ -1751,9 +1751,9 @@ export function ReportsPage() {
           <div className="flex items-start gap-2.5 rounded-card border border-[#F3DFB5] bg-status-warning-bg px-4 py-3 text-xs text-[#8F6210]">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
             <p className="leading-4">
-              <span className="font-semibold">Simulated Notification Report (Mock Mode):</span>{' '}
-              All delivery counts reflect simulated frontend queue statuses only. Live MSG91 SMS and
-              WhatsApp Business dispatch begins in Phase 9.
+              <span className="font-semibold">Simulated Notification Report:</span> All delivery
+              counts reflect local queue simulations only. Live MSG91 SMS and WhatsApp Business
+              gateways are not connected in this preview.
             </p>
           </div>
 

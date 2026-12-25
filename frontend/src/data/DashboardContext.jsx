@@ -1267,7 +1267,7 @@ export function DashboardProvider({ children }) {
           title: `Mock ${channel} reminder queued`,
           description:
             message?.trim() ||
-            `Queued simulated ${channel} reminder for ${target.memberName}. Live delivery starts in Phase 9.`,
+            `Queued simulated ${channel} reminder for ${target.memberName} in local queue.`,
           category: 'reminder',
           createdAt: nowIso,
           read: false,

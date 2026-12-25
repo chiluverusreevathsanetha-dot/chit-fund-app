@@ -593,7 +593,7 @@ export function CollectionsPage() {
                   className="lg:w-36"
                 />
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex w-full items-center gap-1.5 lg:w-auto">
                   <ArrowUpDown
                     className="hidden h-4 w-4 shrink-0 text-ink-secondary lg:block"
                     strokeWidth={1.5}
@@ -604,7 +604,7 @@ export function CollectionsPage() {
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value)}
                     options={SORT_OPTIONS}
-                    className="lg:w-44"
+                    containerClassName="w-full lg:w-44"
                   />
                 </div>
               </>

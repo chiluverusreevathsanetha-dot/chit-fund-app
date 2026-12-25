@@ -1587,8 +1587,8 @@ export const INITIAL_ACTIVITIES = [
   },
   {
     id: 'ACT-04',
-    title: 'Due reminder queued in mock log',
-    detail: 'Raghavendra Rao · Lakshmi Gold 5L · SMS draft logged (Phase 9 live delivery)',
+    title: 'Due reminder queued (simulated)',
+    detail: 'Raghavendra Rao · Lakshmi Gold 5L · SMS draft logged in local queue',
     actor: 'Suresh Narayanan',
     timestamp: '2026-12-16T10:00:00Z',
     type: 'reminder',

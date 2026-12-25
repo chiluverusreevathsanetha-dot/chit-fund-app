@@ -19,8 +19,10 @@ export function CardHeader({ className, children, action }) {
         className
       )}
     >
-      <div className="min-w-0 flex-1">{children}</div>
-      {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
+      <div className="min-w-[200px] flex-1">{children}</div>
+      {action ? (
+        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{action}</div>
+      ) : null}
     </div>
   );
 }

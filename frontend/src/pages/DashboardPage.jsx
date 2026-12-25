@@ -143,12 +143,17 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
   const transactionColumns = [
     {
       key: 'receiptNumber',
-      header: 'Receipt',
+      header: 'Receipt & date',
       cellClassName: 'whitespace-nowrap',
       render: (row) => (
-        <span className="font-mono text-xs font-medium text-ink-primary whitespace-nowrap">
-          {row.receiptNumber}
-        </span>
+        <div>
+          <p className="font-mono text-xs font-medium text-ink-primary whitespace-nowrap">
+            {row.receiptNumber}
+          </p>
+          <p className="mt-0.5 text-[11px] text-ink-secondary whitespace-nowrap">
+            {formatDate(row.receivedAt)}
+          </p>
+        </div>
       ),
     },
     {
@@ -161,17 +166,9 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
           </p>
           <p className="whitespace-nowrap text-xs text-ink-secondary">
             {row.groupName}
-            {row.cycleNumber ? ` · Cycle ${row.cycleNumber}` : ' · Initial payment'}
+            {row.cycleNumber ? ` · Cycle ${row.cycleNumber}` : ' · Initial'}
           </p>
         </div>
-      ),
-    },
-    {
-      key: 'receivedAt',
-      header: 'Date',
-      cellClassName: 'whitespace-nowrap',
-      render: (row) => (
-        <span className="whitespace-nowrap text-ink-secondary">{formatDate(row.receivedAt)}</span>
       ),
     },
     {
@@ -179,7 +176,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
       header: 'Method',
       cellClassName: 'whitespace-nowrap',
       render: (row) => (
-        <span className="whitespace-nowrap text-ink-primary">{row.paymentMethod}</span>
+        <span className="whitespace-nowrap text-xs text-ink-primary">{row.paymentMethod}</span>
       ),
     },
     {
@@ -225,12 +222,12 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
           },
           {
             key: 'mock-receipt',
-            label: 'Log receipt notice (mock)',
+            label: 'Log receipt notice (simulated)',
             icon: Send,
             onClick: () =>
               addToast({
-                title: `Receipt ${row.receiptNumber} preview logged`,
-                description: `Mock notification logged for ${row.memberName}. Live delivery starts in Phase 9.`,
+                title: `Receipt ${row.receiptNumber} notice logged`,
+                description: `Simulated notification logged for ${row.memberName}. Live SMS/WhatsApp dispatch is inactive.`,
                 variant: 'info',
               }),
           },
@@ -462,6 +459,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
             <DataTable
               columns={transactionColumns}
               data={filteredTransactions}
+              tableClassName="min-w-full sm:min-w-[540px]"
               selectedId={activeTransaction?.id}
               onRowClick={(row) => setActiveTransactionId(row.id)}
               emptyTitle="No transactions in this filter"
@@ -592,18 +590,20 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
               .map((p) => (
                 <div
                   key={p.id}
-                  className="flex items-center justify-between gap-2 rounded-control border border-border bg-canvas px-3 py-2"
+                  className="flex items-center justify-between gap-3 rounded-control border border-border bg-canvas px-3 py-2"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-ink-primary">{p.recipientName}</p>
                     <p className="truncate text-[11px] text-ink-secondary">
-                      {p.groupName} · Cycle {p.cycleNumber} ·{' '}
-                      <span className="font-semibold text-ink-primary tabular-nums">
-                        {formatCurrency(p.netPayableAmount ?? p.amount)}
-                      </span>
+                      {p.groupName} · Cycle {p.cycleNumber}
                     </p>
                   </div>
-                  <StatusBadge status={p.status} />
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="font-semibold text-ink-primary tabular-nums whitespace-nowrap">
+                      {formatCurrency(p.netPayableAmount ?? p.amount)}
+                    </span>
+                    <StatusBadge status={p.status} />
+                  </div>
                 </div>
               ))}
           </CardContent>
@@ -623,7 +623,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
               </button>
             }
           >
-            <CardTitle>Notification queue (mock)</CardTitle>
+            <CardTitle>Notification queue</CardTitle>
             <CardDescription>Simulated SMS & WhatsApp queue summary</CardDescription>
           </CardHeader>
           <CardContent className="flex-1 space-y-3 text-xs">

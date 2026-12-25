@@ -411,10 +411,9 @@ export function NotificationsPage() {
       <div className="flex items-start gap-2.5 rounded-control border border-[#F3DFB5] bg-status-warning-bg px-4 py-3 text-xs text-[#8F6210]">
         <Info className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
         <p className="leading-4">
-          <strong>Mock Simulation Mode Active:</strong> No real SMS (MSG91) or WhatsApp Business
-          API requests are transmitted in Phase 5. Statuses labeled <em>Queued (mock)</em>,{' '}
-          <em>Sent (simulated)</em>, and <em>Delivered (simulated)</em> reflect local queue tests
-          only.
+          <strong>Simulation Mode Active:</strong> Live SMS and WhatsApp Business gateways are
+          not connected. Statuses labeled <em>Queued (simulated)</em>, <em>Sent (simulated)</em>,
+          and <em>Delivered (simulated)</em> reflect local queue simulation only.
         </p>
       </div>
 
@@ -576,12 +575,12 @@ export function NotificationsPage() {
               }}
               options={NOTIFICATION_CHANNELS.map((c) => ({
                 value: c,
-                label: `${c} (Mock mode)`,
+                label: `${c} (Simulated)`,
               }))}
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Recipient member"
               required
@@ -611,6 +610,9 @@ export function NotificationsPage() {
               }}
               options={groups.map((g) => ({ value: g.id, label: g.name }))}
             />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Input
               label="Cycle / Context"
               value={cycleNumber}
@@ -621,18 +623,18 @@ export function NotificationsPage() {
                 refreshTemplate({ nextCycle: next });
               }}
             />
-          </div>
-
-          <Input
-            label="Optional summary detail (privacy-safe)"
-            value={summaryLabel}
-            onChange={(e) => {
+            <Input
+              label="Optional summary detail (privacy-safe)"
+              containerClassName="sm:col-span-2"
+              value={summaryLabel}
+              onChange={(e) => {
               const next = e.target.value;
               setSummaryLabel(next);
               refreshTemplate({ nextSummary: next });
             }}
             placeholder="e.g. Receipt RCPT-2612-048 or Approved for release"
           />
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="notif-preview-msg" className="text-[13px] font-medium text-ink-primary">

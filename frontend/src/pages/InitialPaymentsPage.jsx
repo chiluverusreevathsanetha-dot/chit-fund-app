@@ -281,7 +281,7 @@ export function InitialPaymentsPage() {
         <MetricCard
           label="Initial collected"
           value={formatCurrency(stats.collected)}
-          comparison="Tracked via PaymentAllocation"
+          comparison="Tracked via payment allocations"
           tone="success"
         />
         <MetricCard
@@ -311,7 +311,7 @@ export function InitialPaymentsPage() {
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
             <p className="leading-4">
               Anti-double-counting invariant: Initial payment obligations are tracked separately
-              from monthly InstallmentSchedule rows. When treatment is{' '}
+              from monthly installment schedules. When treatment is{' '}
               <strong>Included in first installment</strong>, Cycle 1 monthly schedule generation
               automatically deducts the initial payment amount.
             </p>

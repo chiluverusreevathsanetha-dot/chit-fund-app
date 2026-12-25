@@ -173,13 +173,13 @@ export function MemberDetailDrawer({
           )}
         </div>
 
-        {/* Relevant Payment History (Phase 4/6 Placeholder + Live Linked Records) */}
+        {/* Relevant Payment History */}
         <div>
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold text-ink-secondary">
               Payment history ({memberTransactions.length})
             </h3>
-            <span className="text-[11px] text-ink-secondary">Full statement in Phase 4 & 6</span>
+            <span className="text-[11px] text-ink-secondary">Linked ledger entries</span>
           </div>
 
           {memberTransactions.length === 0 ? (

@@ -182,7 +182,8 @@ export function ReceiptModal({
               'Thank you for your timely contribution.'}
           </p>
           <p className="mt-1">
-            Recorded in local mock ledger. Automated SMS or WhatsApp receipt delivery is not active in this phase.
+            Recorded in local ledger. Automated SMS and WhatsApp receipt dispatch is inactive in
+            this preview.
           </p>
         </div>
       </div>

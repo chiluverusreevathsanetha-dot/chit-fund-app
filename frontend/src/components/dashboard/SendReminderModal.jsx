@@ -4,8 +4,8 @@ import { Button, Modal, Select, useToast } from '../ui';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
 const CHANNELS = [
-  { value: 'SMS', label: 'SMS (MSG91 — Mock queue)' },
-  { value: 'WhatsApp', label: 'WhatsApp Business (Mock queue)' },
+  { value: 'SMS', label: 'SMS (Simulated)' },
+  { value: 'WhatsApp', label: 'WhatsApp Business (Simulated)' },
 ];
 
 export function SendReminderModal({
@@ -99,7 +99,7 @@ export function SendReminderModal({
             form="send-reminder-form"
             disabled={openSchedules.length === 0}
           >
-            Log reminder in mock queue
+            Queue simulated reminder
           </Button>
         </>
       }
@@ -107,8 +107,8 @@ export function SendReminderModal({
       <div className="mb-4 flex items-start gap-2.5 rounded-control border border-[#D3E0FA] bg-brand-subtle px-3.5 py-2.5 text-xs text-[#2452BF]">
         <Info className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
         <p className="leading-4">
-          Phase 2 runs in mock mode. Submitting records a simulated notification entry in the
-          activity and notification logs without sending real SMS or WhatsApp messages.
+          Simulation mode active: Submitting adds a simulated reminder entry to the local
+          notification queue without dispatching live SMS or WhatsApp messages.
         </p>
       </div>
 
