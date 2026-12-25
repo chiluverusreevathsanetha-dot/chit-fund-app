@@ -6,9 +6,11 @@ import {
   Bell,
   Clock,
   Eye,
+  FileBarChart2,
   MoreHorizontal,
   Plus,
   Send,
+  ShieldCheck,
   Wallet,
 } from 'lucide-react';
 import { APP_ROUTES } from '../constants/routes';
@@ -64,6 +66,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
     allocations,
     allObligations,
     auctions,
+    auditLogs,
     dividends,
     isReversed,
     metrics,
@@ -72,6 +75,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
     openSchedules,
     payouts,
     queueMockReminder,
+    reconciliation,
     recordPayment,
     referenceDate,
     reverseTransaction,
@@ -416,7 +420,16 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
           <Card>
             <CardHeader
               action={
-                <div className="inline-flex rounded-control border border-border bg-canvas p-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate(APP_ROUTES.TRANSACTIONS)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+                  >
+                    Full ledger
+                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  </button>
+                  <div className="inline-flex rounded-control border border-border bg-canvas p-0.5">
                   {[
                     { id: 'all', label: 'All' },
                     { id: 'completed', label: 'Completed' },
@@ -436,6 +449,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
                       {tab.label}
                     </button>
                   ))}
+                </div>
                 </div>
               }
             >
@@ -656,6 +670,133 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
         </Card>
       </div>
 
+      {/* Phase 6 Reports, Reconciliation & Audit Summary */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <Card className="lg:col-span-5">
+          <CardHeader
+            action={
+              <button
+                type="button"
+                onClick={() => navigate(`${APP_ROUTES.REPORTS}?tab=reconciliation`)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+              >
+                Open reports
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </button>
+            }
+          >
+            <CardTitle>Reports & reconciliation</CardTitle>
+            <CardDescription>
+              Direct shortcuts and cross-ledger consistency health
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4 text-xs">
+            <div className="flex items-center justify-between rounded-control border border-border bg-canvas px-3.5 py-2.5">
+              <div className="flex items-center gap-2">
+                <ShieldCheck
+                  className={cn(
+                    'h-4 w-4 shrink-0',
+                    reconciliation.summary.failedCount > 0 ||
+                      reconciliation.summary.warningCount > 0
+                      ? 'text-[#8F6210]'
+                      : 'text-[#116B49]'
+                  )}
+                  strokeWidth={1.5}
+                />
+                <div>
+                  <p className="font-medium text-ink-primary">
+                    Reconciliation checks: {reconciliation.summary.passedCount}/
+                    {reconciliation.summary.totalChecks} passed
+                  </p>
+                  <p className="text-[11px] text-ink-secondary">
+                    {reconciliation.summary.warningCount} warning(s) ·{' '}
+                    {reconciliation.summary.failedCount} failed
+                  </p>
+                </div>
+              </div>
+              <StatusBadge
+                status={
+                  reconciliation.summary.failedCount > 0
+                    ? 'failed'
+                    : reconciliation.summary.warningCount > 0
+                      ? 'pending'
+                      : 'active'
+                }
+                label={
+                  reconciliation.summary.failedCount > 0
+                    ? 'Action needed'
+                    : reconciliation.summary.warningCount > 0
+                      ? 'Warnings'
+                      : 'Healthy'
+                }
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {[
+                { label: 'Collection report', tab: 'collection' },
+                { label: 'Member statements', tab: 'member' },
+                { label: 'Group reports', tab: 'group' },
+              ].map((item) => (
+                <button
+                  key={item.tab}
+                  type="button"
+                  onClick={() => navigate(`${APP_ROUTES.REPORTS}?tab=${item.tab}`)}
+                  className="flex items-center justify-between rounded-control border border-border bg-surface px-3 py-2 text-left font-medium text-ink-primary transition-colors hover:border-brand hover:bg-canvas"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <FileBarChart2 className="h-3.5 w-3.5 text-brand" strokeWidth={1.5} />
+                    {item.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-7">
+          <CardHeader
+            action={
+              <button
+                type="button"
+                onClick={() => navigate(APP_ROUTES.AUDIT_LOGS)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+              >
+                Audit logs ({auditLogs.length})
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </button>
+            }
+          >
+            <CardTitle>Recent audit events</CardTitle>
+            <CardDescription>
+              Latest append-only state changes with before/after traceability
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <ul className="divide-y divide-border text-xs">
+              {auditLogs.slice(0, 4).map((log) => (
+                <li
+                  key={log.id}
+                  className="flex items-center justify-between gap-3 px-5 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink-primary">{log.action}</p>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                      <span className="font-mono">{log.id}</span> · {log.entityType} ({log.entityId})
+                      {' · '}
+                      {log.actor}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-mono text-[11px] text-ink-secondary">
+                    {formatDate(log.timestamp)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+
       {/* Interactive Modals & Drawers */}
       <RecordPaymentModal
         open={paymentModalOpen}
@@ -683,6 +824,7 @@ export function DashboardPage({ selectedSearchItem, onClearSearchSelection }) {
         transactions={transactions}
         allocations={allocations}
         obligations={allObligations}
+        auditLogs={auditLogs}
         onRecordFollowUp={(scheduleId) => openRecordPaymentFor(scheduleId)}
         onOpenReceipt={(txn) => setReceiptTransaction(txn)}
         onOpenReversal={(txn) => setReversalTransaction(txn)}

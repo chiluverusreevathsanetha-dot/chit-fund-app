@@ -1,5 +1,6 @@
 import { Printer } from 'lucide-react';
 import { Button, Modal, StatusBadge } from '../ui';
+import { useDashboardData } from '../../data/DashboardContext';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
 export function ReceiptModal({
@@ -10,7 +11,11 @@ export function ReceiptModal({
   obligations = [],
   isReversed = false,
 }) {
+  const { settings } = useDashboardData();
   if (!transaction) return null;
+
+  const org = settings?.organization || {};
+  const receiptCfg = settings?.receipt || {};
 
   const linkedAllocations = allocations.filter(
     (a) => a.transactionId === transaction.id && a.allocationType !== 'reversal'
@@ -43,8 +48,16 @@ export function ReceiptModal({
         {/* Receipt Header */}
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
           <div>
-            <p className="text-base font-semibold text-ink-primary">ChitManager</p>
+            <p className="text-base font-semibold text-ink-primary">
+              {org.organizationName || 'ChitManager'}
+            </p>
             <p className="text-xs text-ink-secondary">Official Payment Receipt</p>
+            {receiptCfg.showOrgAddressOnReceipt && org.address ? (
+              <p className="mt-1 text-[11px] text-ink-secondary">
+                {org.address}
+                {org.contactPhone ? ` · ${org.contactPhone}` : ''}
+              </p>
+            ) : null}
           </div>
           <div className="text-right">
             <p className="font-mono text-sm font-semibold text-ink-primary">
@@ -164,8 +177,13 @@ export function ReceiptModal({
         ) : null}
 
         <div className="border-t border-border pt-3 text-[11px] text-ink-secondary">
-          Recorded in local mock ledger (Phase 4). Automated SMS or WhatsApp receipt delivery is
-          not active in this phase.
+          <p>
+            {receiptCfg.footerText ||
+              'Thank you for your timely contribution.'}
+          </p>
+          <p className="mt-1">
+            Recorded in local mock ledger. Automated SMS or WhatsApp receipt delivery is not active in this phase.
+          </p>
         </div>
       </div>
     </Modal>

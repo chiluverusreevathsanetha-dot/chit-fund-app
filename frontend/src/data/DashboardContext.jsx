@@ -7,6 +7,7 @@ import {
   INITIAL_ACTIVITIES,
   INITIAL_ADMIN_PROFILE,
   INITIAL_ALLOCATIONS,
+  INITIAL_AUDIT_LOGS,
   INITIAL_AUCTIONS,
   INITIAL_DIVIDENDS,
   INITIAL_ENROLLMENTS,
@@ -61,6 +62,9 @@ import {
   queueSimulatedNotification,
   retryFailedNotification,
 } from '../domain/notificationEngine';
+import { appendAuditRecord, createAuditRecord } from '../domain/auditEngine';
+import { runFinancialReconciliation } from '../domain/reconciliationEngine';
+import { INITIAL_APP_SETTINGS, validateSettings } from '../domain/settingsEngine';
 import { formatCurrency } from '../utils/formatters';
 
 const DashboardContext = createContext(null);
@@ -83,12 +87,14 @@ export function DashboardProvider({ children }) {
   const [notificationQueue, setNotificationQueue] = useState(INITIAL_NOTIFICATION_QUEUE);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [activities, setActivities] = useState(INITIAL_ACTIVITIES);
+  const [auditLogs, setAuditLogs] = useState(INITIAL_AUDIT_LOGS);
+  const [settings, setSettings] = useState(INITIAL_APP_SETTINGS);
 
   // Ref-based idempotency key store to guard against double-submit / stale closure races
   const processedIdempotencyKeysRef = useRef(
     new Set(INITIAL_TRANSACTIONS.map((t) => t.idempotencyKey).filter(Boolean))
   );
-  // Mirror latest transactions/allocations in refs so rapid double-clicks cannot bypass invariants
+  // Mirror latest transactions/allocations/audit/settings in refs so rapid operations stay synchronous
   const transactionsRef = useRef(transactions);
   transactionsRef.current = transactions;
   const allocationsRef = useRef(allocations);
@@ -97,6 +103,44 @@ export function DashboardProvider({ children }) {
   rawSchedulesRef.current = rawSchedules;
   const rawInitialRef = useRef(rawInitialObligations);
   rawInitialRef.current = rawInitialObligations;
+  const auditLogsRef = useRef(auditLogs);
+  auditLogsRef.current = auditLogs;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const recordAuditEvent = useCallback(
+    ({
+      eventType,
+      category = 'system',
+      entityType,
+      entityId,
+      action,
+      reason = '',
+      beforeState = null,
+      afterState = null,
+      relatedIds = [],
+      nowIso = new Date().toISOString(),
+    }) => {
+      const entry = createAuditRecord({
+        existingLogs: auditLogsRef.current,
+        eventType,
+        category,
+        entityType,
+        entityId,
+        action,
+        actor: admin.name,
+        reason,
+        beforeState,
+        afterState,
+        relatedIds,
+        nowIso,
+      });
+      auditLogsRef.current = appendAuditRecord(auditLogsRef.current, entry);
+      setAuditLogs(auditLogsRef.current);
+      return entry;
+    },
+    [admin.name]
+  );
 
   // Hydrate all InstallmentSchedules & InitialPaymentObligations purely from allocations
   const schedules = useMemo(
@@ -282,9 +326,24 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'member.created',
+        category: 'member',
+        entityType: 'Member',
+        entityId: newId,
+        action: `Created member ${newMember.fullName}`,
+        beforeState: null,
+        afterState: {
+          fullName: newMember.fullName,
+          phone: newMember.phone,
+          status: newMember.status,
+        },
+        nowIso,
+      });
+
       return newMember;
     },
-    [admin.name, members]
+    [admin.name, members, recordAuditEvent]
   );
 
   const updateMember = useCallback(
@@ -353,9 +412,30 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'member.updated',
+        category: 'member',
+        entityType: 'Member',
+        entityId: memberId,
+        action: `Updated member profile for ${trimmedName}`,
+        beforeState: {
+          fullName: existing.fullName,
+          phone: existing.phone,
+          address: existing.address,
+          status: existing.status,
+        },
+        afterState: {
+          fullName: updated.fullName,
+          phone: updated.phone,
+          address: updated.address,
+          status: updated.status,
+        },
+        nowIso,
+      });
+
       return updated;
     },
-    [admin.name, members]
+    [admin.name, members, recordAuditEvent]
   );
 
   const toggleMemberStatus = useCallback(
@@ -401,8 +481,19 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+
+      recordAuditEvent({
+        eventType: nextStatus === 'inactive' ? 'member.deactivated' : 'member.reactivated',
+        category: 'member',
+        entityType: 'Member',
+        entityId: memberId,
+        action: `${nextStatus === 'inactive' ? 'Deactivated' : 'Reactivated'} member ${existing.fullName}`,
+        beforeState: { status: existing.status },
+        afterState: { status: nextStatus },
+        nowIso,
+      });
     },
-    [admin.name, members]
+    [admin.name, members, recordAuditEvent]
   );
 
   // --- Chit Group CRUD & Enrollment Management ---
@@ -497,9 +588,27 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'group.created',
+        category: 'group',
+        entityType: 'ChitGroup',
+        entityId: newGroupId,
+        action: `Created ${newGroup.type} Chit group ${newGroup.name}`,
+        beforeState: null,
+        afterState: {
+          name: newGroup.name,
+          type: newGroup.type,
+          chitAmount: newGroup.chitAmount,
+          memberCount: newGroup.memberCount,
+          monthlyInstallment: newGroup.monthlyInstallment,
+        },
+        relatedIds: uniqueMemberIds,
+        nowIso,
+      });
+
       return newGroup;
     },
-    [admin.name, groups]
+    [admin.name, groups, recordAuditEvent]
   );
 
   const updateGroup = useCallback(
@@ -595,9 +704,31 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'group.updated',
+        category: 'group',
+        entityType: 'ChitGroup',
+        entityId: groupId,
+        action: `Updated group ${updatedName}`,
+        beforeState: {
+          name: existing.name,
+          monthlyInstallment: existing.monthlyInstallment,
+          dueDay: existing.dueDay,
+          status: existing.status,
+        },
+        afterState: {
+          name: updatedGroup.name,
+          monthlyInstallment: updatedGroup.monthlyInstallment,
+          dueDay: updatedGroup.dueDay,
+          status: updatedGroup.status,
+        },
+        relatedIds: uniqueMemberIds,
+        nowIso,
+      });
+
       return updatedGroup;
     },
-    [admin.name, groups]
+    [admin.name, groups, recordAuditEvent]
   );
 
   const assignMemberToGroup = useCallback(
@@ -658,8 +789,20 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+
+      recordAuditEvent({
+        eventType: 'group.member_assigned',
+        category: 'group',
+        entityType: 'ChitGroup',
+        entityId: groupId,
+        action: `Assigned ${member.fullName} (${memberId}) to ${group.name}`,
+        beforeState: { enrolledCount: currentForGroup.length },
+        afterState: { enrolledCount: currentForGroup.length + 1, addedMemberId: memberId },
+        relatedIds: [memberId],
+        nowIso,
+      });
     },
-    [admin.name, enrollments, groups, members]
+    [admin.name, enrollments, groups, members, recordAuditEvent]
   );
 
   const removeMemberFromGroup = useCallback(
@@ -700,8 +843,20 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+
+      recordAuditEvent({
+        eventType: 'group.member_removed',
+        category: 'group',
+        entityType: 'ChitGroup',
+        entityId: groupId,
+        action: `Removed ${member.fullName} (${memberId}) from ${group.name}`,
+        beforeState: { memberId, status: 'enrolled' },
+        afterState: { memberId, status: 'removed' },
+        relatedIds: [memberId],
+        nowIso,
+      });
     },
-    [admin.name, groups, members]
+    [admin.name, groups, members, recordAuditEvent]
   );
 
   // --- Phase 4: Schedule Generation & Future-Only Updates ---
@@ -739,9 +894,25 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'schedules.generated',
+        category: 'collection',
+        entityType: 'InstallmentSchedule',
+        entityId: groupId,
+        action: `Generated ${preview.toCreate.length} installment schedule(s) for ${group.name}`,
+        beforeState: null,
+        afterState: {
+          createdCount: preview.toCreate.length,
+          skippedDuplicates: preview.skippedDuplicates,
+          skippedInactive: preview.skippedInactive,
+        },
+        relatedIds: [groupId, ...preview.toCreate.map((s) => s.id)],
+        nowIso,
+      });
+
       return preview;
     },
-    [admin.name, enrollments, groups, members]
+    [admin.name, enrollments, groups, members, recordAuditEvent]
   );
 
   const applyFutureScheduleChanges = useCallback(
@@ -784,9 +955,29 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'schedules.future_updated',
+        category: 'collection',
+        entityType: 'InstallmentSchedule',
+        entityId: groupId,
+        action: `Updated future schedules for ${group.name}`,
+        beforeState: {
+          monthlyInstallment: group.monthlyInstallment,
+          dueDay: group.dueDay,
+        },
+        afterState: {
+          monthlyInstallment: Math.round(Number(nextMonthlyInstallment)),
+          dueDay: Number(nextDueDay),
+          affectedFutureSchedules: result.affectedCount,
+          preservedHistoricalSchedules: result.preservedCount,
+        },
+        relatedIds: [groupId],
+        nowIso,
+      });
+
       return result;
     },
-    [admin.name, groups]
+    [admin.name, groups, recordAuditEvent]
   );
 
   const generateInitialObligationsForGroup = useCallback(
@@ -820,11 +1011,26 @@ export function DashboardProvider({ children }) {
           },
           ...prev,
         ]);
+
+        recordAuditEvent({
+          eventType: 'initial_obligations.generated',
+          category: 'collection',
+          entityType: 'InitialPaymentObligation',
+          entityId: groupId,
+          action: `Generated ${preview.toCreate.length} initial payment obligation(s) for ${group.name}`,
+          beforeState: null,
+          afterState: {
+            createdCount: preview.toCreate.length,
+            treatment: group.initialPaymentConfig.accountingTreatment,
+          },
+          relatedIds: [groupId, ...preview.toCreate.map((o) => o.id)],
+          nowIso,
+        });
       }
 
       return preview;
     },
-    [admin.name, enrollments, groups, members]
+    [admin.name, enrollments, groups, members, recordAuditEvent]
   );
 
   // --- Phase 4: Payment Recording (Single & Multi-Obligation) + Idempotency ---
@@ -863,6 +1069,7 @@ export function DashboardProvider({ children }) {
         obligations: combinedObligations,
         processedIdempotencyKeys: processedIdempotencyKeysRef.current,
         referenceDate: APP_REFERENCE_DATE,
+        receiptPrefix: settingsRef.current.receipt.receiptPrefix,
       });
 
       processedIdempotencyKeysRef.current.add(result.idempotencyKey);
@@ -903,9 +1110,32 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'payment.recorded',
+        category: 'payment',
+        entityType: 'PaymentTransaction',
+        entityId: result.transaction.id,
+        action: `Recorded payment ${result.transaction.receiptNumber} (${formatCurrency(
+          result.transaction.amount
+        )})`,
+        beforeState: null,
+        afterState: {
+          receiptNumber: result.transaction.receiptNumber,
+          amount: result.transaction.amount,
+          paymentMethod: result.transaction.paymentMethod,
+          allocatedCount: result.allocations.length,
+        },
+        relatedIds: [
+          result.transaction.memberId,
+          result.transaction.groupId,
+          ...result.allocations.map((a) => a.obligationId || a.scheduleId),
+        ],
+        nowIso,
+      });
+
       return result.transaction;
     },
-    [admin.name]
+    [admin.name, recordAuditEvent]
   );
 
   // --- Phase 4: Immutable Compensating Reversal ---
@@ -953,9 +1183,29 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'payment.reversed',
+        category: 'payment',
+        entityType: 'PaymentTransaction',
+        entityId: reversalResult.reversalTransaction.id,
+        action: `Reversed payment ${reversalResult.reversalTransaction.reversedReceiptNumber}`,
+        reason,
+        beforeState: {
+          originalTransactionId: transactionId,
+          status: 'active',
+        },
+        afterState: {
+          reversalTransactionId: reversalResult.reversalTransaction.id,
+          reversedAmount: reversalResult.reversalTransaction.amount,
+          affectedObligations: reversalResult.affectedObligationIds.length,
+        },
+        relatedIds: [transactionId, ...reversalResult.affectedObligationIds],
+        nowIso,
+      });
+
       return reversalResult;
     },
-    [admin.name]
+    [admin.name, recordAuditEvent]
   );
 
   const queueMockReminder = useCallback(
@@ -1026,9 +1276,21 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'notification.queued',
+        category: 'notification',
+        entityType: 'NotificationQueue',
+        entityId: queuedEntry.id,
+        action: `Queued simulated ${channel} reminder for ${target.memberName}`,
+        beforeState: null,
+        afterState: { channel, category, status: queuedEntry.status },
+        relatedIds: [target.memberId, target.groupId, target.id],
+        nowIso,
+      });
+
       return queuedEntry;
     },
-    [admin.name, groups, initialObligations, members, notificationQueue, schedules]
+    [admin.name, groups, initialObligations, members, notificationQueue, recordAuditEvent, schedules]
   );
 
   // --- Phase 5: Auctions, Eligibility, Dividends, Recipients, Payouts & Notification Center ---
@@ -1057,9 +1319,25 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'auction.created',
+        category: 'auction',
+        entityType: 'AuctionCycle',
+        entityId: created.id,
+        action: `Scheduled auction cycle ${created.cycleNumber} for ${group.name}`,
+        beforeState: null,
+        afterState: {
+          groupId: created.groupId,
+          cycleNumber: created.cycleNumber,
+          auctionDate: created.auctionDate,
+          status: created.status,
+        },
+        relatedIds: [created.groupId],
+        nowIso,
+      });
       return created;
     },
-    [admin.name, auctions, groups]
+    [admin.name, auctions, groups, recordAuditEvent]
   );
 
   const updateAuctionDraft = useCallback(
@@ -1091,9 +1369,20 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'auction.draft_updated',
+        category: 'auction',
+        entityType: 'AuctionCycle',
+        entityId: auctionId,
+        action: `Updated draft auction ${auctionId}`,
+        beforeState: { status: existing.status, auctionDate: existing.auctionDate },
+        afterState: { status: nextStatus, auctionDate: updated.auctionDate },
+        relatedIds: [existing.groupId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, auctions]
+    [admin.name, auctions, recordAuditEvent]
   );
 
   const confirmAuctionResult = useCallback(
@@ -1198,9 +1487,32 @@ export function DashboardProvider({ children }) {
         ...prev,
       ]);
 
+      recordAuditEvent({
+        eventType: 'auction.confirmed',
+        category: 'auction',
+        entityType: 'AuctionCycle',
+        entityId: finalized.id,
+        action: `Confirmed auction ${finalized.groupName} Cycle ${finalized.cycleNumber}`,
+        beforeState: { status: auction.status },
+        afterState: {
+          status: finalized.status,
+          winnerId: finalized.winnerId,
+          winnerName: finalized.winnerName,
+          winningBidDiscount: finalized.winningBidDiscount,
+          dividendPool: finalized.dividendPool,
+        },
+        relatedIds: [
+          finalized.groupId,
+          finalized.winnerId,
+          generatedDividend?.id,
+          generatedPayout?.id,
+        ],
+        nowIso,
+      });
+
       return { auction: finalized, dividend: generatedDividend, payout: generatedPayout };
     },
-    [admin.name, auctions, dividends, enrollments, groups, members, payouts, schedules]
+    [admin.name, auctions, dividends, enrollments, groups, members, payouts, recordAuditEvent, schedules]
   );
 
   const correctCompletedAuction = useCallback(
@@ -1299,9 +1611,29 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'auction.corrected',
+        category: 'auction',
+        entityType: 'AuctionCycle',
+        entityId: corrected.id,
+        action: `Applied traceable auction correction to ${corrected.id}`,
+        reason,
+        beforeState: {
+          winnerId: auction.winnerId,
+          winningBidDiscount: auction.winningBidDiscount,
+          dividendPool: auction.dividendPool,
+        },
+        afterState: {
+          winnerId: corrected.winnerId,
+          winningBidDiscount: corrected.winningBidDiscount,
+          dividendPool: corrected.dividendPool,
+        },
+        relatedIds: [corrected.groupId, corrected.winnerId],
+        nowIso,
+      });
       return corrected;
     },
-    [admin.name, auctions, groups, members]
+    [admin.name, auctions, groups, members, payouts, recordAuditEvent]
   );
 
   const generateDividendForAuction = useCallback(
@@ -1327,9 +1659,24 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'dividend.generated',
+        category: 'dividend',
+        entityType: 'DividendAllocation',
+        entityId: div.id,
+        action: `Generated dividend allocation ${div.id} (${div.groupName} Cycle ${div.cycleNumber})`,
+        beforeState: null,
+        afterState: {
+          allocationStatus: div.allocationStatus,
+          dividendPool: div.dividendPool,
+          dividendPerMember: div.dividendPerMember,
+        },
+        relatedIds: [div.groupId, div.auctionId],
+        nowIso,
+      });
       return div;
     },
-    [admin.name, auctions, dividends]
+    [admin.name, auctions, dividends, recordAuditEvent]
   );
 
   const confirmDividendRecord = useCallback(
@@ -1359,9 +1706,24 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'dividend.confirmed',
+        category: 'dividend',
+        entityType: 'DividendAllocation',
+        entityId: updated.id,
+        action: `Confirmed dividend allocation ${updated.id}`,
+        beforeState: { allocationStatus: target.allocationStatus },
+        afterState: {
+          allocationStatus: 'confirmed',
+          dividendPerMember: updated.dividendPerMember,
+          dividendPool: updated.dividendPool,
+        },
+        relatedIds: [updated.groupId, updated.auctionId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, dividends]
+    [admin.name, dividends, recordAuditEvent]
   );
 
   const assignFriendshipRecipient = useCallback(
@@ -1413,9 +1775,25 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'recipient.assigned',
+        category: 'auction',
+        entityType: 'FriendshipRecipient',
+        entityId: rec.id,
+        action: `Designated ${rec.recipientName} as Cycle ${rec.cycleNumber} recipient`,
+        beforeState: null,
+        afterState: {
+          groupId: rec.groupId,
+          cycleNumber: rec.cycleNumber,
+          recipientId: rec.recipientId,
+          recipientName: rec.recipientName,
+        },
+        relatedIds: [rec.groupId, rec.recipientId],
+        nowIso,
+      });
       return rec;
     },
-    [admin.name, friendshipRecipients, groups, members, payouts]
+    [admin.name, friendshipRecipients, groups, members, payouts, recordAuditEvent]
   );
 
   const changeFriendshipRecipient = useCallback(
@@ -1486,9 +1864,27 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'recipient.changed',
+        category: 'auction',
+        entityType: 'FriendshipRecipient',
+        entityId: updated.id,
+        action: `Changed Friendship recipient for ${updated.groupName} Cycle ${updated.cycleNumber}`,
+        reason,
+        beforeState: {
+          recipientId: existing?.recipientId,
+          recipientName: existing?.recipientName,
+        },
+        afterState: {
+          recipientId: updated.recipientId,
+          recipientName: updated.recipientName,
+        },
+        relatedIds: [updated.groupId, updated.recipientId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, friendshipRecipients, members]
+    [admin.name, friendshipRecipients, members, payouts, recordAuditEvent]
   );
 
   const generatePayout = useCallback(
@@ -1521,9 +1917,25 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'payout.generated',
+        category: 'payout',
+        entityType: 'PayoutRecord',
+        entityId: created.id,
+        action: `Generated payout ${created.id} for ${created.recipientName}`,
+        beforeState: null,
+        afterState: {
+          status: created.status,
+          netPayableAmount: created.netPayableAmount,
+          sourceType,
+          sourceId,
+        },
+        relatedIds: [created.groupId, created.recipientId, sourceId],
+        nowIso,
+      });
       return created;
     },
-    [admin.name, auctions, friendshipRecipients, payouts]
+    [admin.name, auctions, friendshipRecipients, payouts, recordAuditEvent]
   );
 
   const approvePayout = useCallback(
@@ -1547,9 +1959,20 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'payout.approved',
+        category: 'payout',
+        entityType: 'PayoutRecord',
+        entityId: updated.id,
+        action: `Approved payout ${updated.id} for ${updated.recipientName}`,
+        beforeState: { status: target?.status },
+        afterState: { status: 'approved', netPayableAmount: updated.netPayableAmount },
+        relatedIds: [updated.groupId, updated.recipientId, updated.sourceId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, payouts]
+    [admin.name, payouts, recordAuditEvent]
   );
 
   const disbursePayout = useCallback(
@@ -1579,9 +2002,26 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'payout.disbursed',
+        category: 'payout',
+        entityType: 'PayoutRecord',
+        entityId: updated.id,
+        action: `Confirmed payout disbursement ${updated.id}`,
+        beforeState: { status: target?.status },
+        afterState: {
+          status: 'disbursed',
+          paymentMethod: updated.paymentMethod,
+          referenceNumber: updated.referenceNumber,
+          payoutDate: updated.payoutDate,
+          netPayableAmount: updated.netPayableAmount,
+        },
+        relatedIds: [updated.groupId, updated.recipientId, updated.sourceId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, payouts]
+    [admin.name, payouts, recordAuditEvent]
   );
 
   const failPayout = useCallback(
@@ -1606,9 +2046,21 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'payout.failed',
+        category: 'payout',
+        entityType: 'PayoutRecord',
+        entityId: updated.id,
+        action: `Marked payout ${updated.id} failed`,
+        reason: failureReason,
+        beforeState: { status: target?.status },
+        afterState: { status: 'failed' },
+        relatedIds: [updated.groupId, updated.recipientId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, payouts]
+    [admin.name, payouts, recordAuditEvent]
   );
 
   const retryPayout = useCallback(
@@ -1632,9 +2084,20 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'payout.retried',
+        category: 'payout',
+        entityType: 'PayoutRecord',
+        entityId: updated.id,
+        action: `Re-queued failed payout ${updated.id}`,
+        beforeState: { status: 'failed' },
+        afterState: { status: updated.status },
+        relatedIds: [updated.groupId, updated.recipientId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, payouts]
+    [admin.name, payouts, recordAuditEvent]
   );
 
   const queueNotification = useCallback(
@@ -1666,9 +2129,20 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'notification.queued',
+        category: 'notification',
+        entityType: 'NotificationQueue',
+        entityId: entry.id,
+        action: `Queued simulated ${channel} notification (${category})`,
+        beforeState: null,
+        afterState: { channel, category, status: entry.status },
+        relatedIds: [entry.recipientId, entry.groupId],
+        nowIso,
+      });
       return entry;
     },
-    [admin.name, groups, members, notificationQueue]
+    [admin.name, groups, members, notificationQueue, recordAuditEvent]
   );
 
   const simulateNotificationState = useCallback(
@@ -1713,9 +2187,20 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'notification.retried',
+        category: 'notification',
+        entityType: 'NotificationQueue',
+        entityId: updated.id,
+        action: `Retried failed notification ${updated.id}`,
+        beforeState: { status: target?.status, retryCount: target?.retryCount },
+        afterState: { status: updated.status, retryCount: updated.retryCount },
+        relatedIds: [updated.recipientId, updated.groupId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, notificationQueue]
+    [admin.name, notificationQueue, recordAuditEvent]
   );
 
   const cancelNotification = useCallback(
@@ -1742,9 +2227,125 @@ export function DashboardProvider({ children }) {
         },
         ...prev,
       ]);
+      recordAuditEvent({
+        eventType: 'notification.cancelled',
+        category: 'notification',
+        entityType: 'NotificationQueue',
+        entityId: updated.id,
+        action: `Cancelled queued notification ${updated.id}`,
+        reason: reason || 'Cancelled by organizer',
+        beforeState: { status: target?.status },
+        afterState: { status: 'cancelled' },
+        relatedIds: [updated.recipientId, updated.groupId],
+        nowIso,
+      });
       return updated;
     },
-    [admin.name, notificationQueue]
+    [admin.name, notificationQueue, recordAuditEvent]
+  );
+
+  // --- Phase 6: Application Settings & Live Cross-Entity Reconciliation ---
+  const updateSettings = useCallback(
+    (nextSettings) => {
+      const errs = validateSettings(nextSettings);
+      if (Object.keys(errs).length > 0) {
+        const err = new Error(Object.values(errs)[0]);
+        err.validationErrors = errs;
+        throw err;
+      }
+
+      const prevSettings = settingsRef.current;
+      const cleanNext = {
+        organization: { ...prevSettings.organization, ...(nextSettings.organization || {}) },
+        financial: { ...prevSettings.financial, ...(nextSettings.financial || {}) },
+        receipt: {
+          ...prevSettings.receipt,
+          ...(nextSettings.receipt || {}),
+          receiptPrefix: String(
+            nextSettings?.receipt?.receiptPrefix || prevSettings.receipt.receiptPrefix
+          )
+            .trim()
+            .toUpperCase(),
+        },
+        notifications: { ...prevSettings.notifications, ...(nextSettings.notifications || {}) },
+        preferences: { ...prevSettings.preferences, ...(nextSettings.preferences || {}) },
+      };
+
+      const nowIso = new Date().toISOString();
+      settingsRef.current = cleanNext;
+      setSettings(cleanNext);
+
+      setActivities((prev) => [
+        {
+          id: `ACT-${Date.now()}`,
+          title: 'Application settings updated',
+          detail: `${cleanNext.organization.organizationName} · Timezone ${cleanNext.financial.applicationTimezone} · Prefix ${cleanNext.receipt.receiptPrefix}`,
+          actor: admin.name,
+          timestamp: nowIso,
+          type: 'system',
+        },
+        ...prev,
+      ]);
+
+      recordAuditEvent({
+        eventType: 'settings.updated',
+        category: 'settings',
+        entityType: 'ApplicationSettings',
+        entityId: 'SETTINGS-GLOBAL',
+        action: 'Updated application settings',
+        beforeState: {
+          organizationName: prevSettings.organization.organizationName,
+          applicationTimezone: prevSettings.financial.applicationTimezone,
+          dateDisplayFormat: prevSettings.financial.dateDisplayFormat,
+          receiptPrefix: prevSettings.receipt.receiptPrefix,
+          tablePageSize: prevSettings.preferences.tablePageSize,
+        },
+        afterState: {
+          organizationName: cleanNext.organization.organizationName,
+          applicationTimezone: cleanNext.financial.applicationTimezone,
+          dateDisplayFormat: cleanNext.financial.dateDisplayFormat,
+          receiptPrefix: cleanNext.receipt.receiptPrefix,
+          tablePageSize: cleanNext.preferences.tablePageSize,
+        },
+        nowIso,
+      });
+
+      return cleanNext;
+    },
+    [admin.name, recordAuditEvent]
+  );
+
+  const reconciliation = useMemo(
+    () =>
+      runFinancialReconciliation({
+        members,
+        groups,
+        schedules,
+        initialObligations,
+        transactions,
+        allocations,
+        auctions,
+        friendshipRecipients,
+        dividends,
+        payouts,
+        notificationQueue,
+        auditLogs,
+        referenceDate: APP_REFERENCE_DATE,
+      }),
+    [
+      allocations,
+      auctions,
+      auditLogs,
+      dividends,
+      friendshipRecipients,
+      groups,
+      initialObligations,
+      members,
+      notificationQueue,
+      payouts,
+      schedules,
+      transactions,
+    ]
   );
 
   const markNotificationRead = useCallback((id) => {
@@ -1792,6 +2393,9 @@ export function DashboardProvider({ children }) {
       notifications,
       unreadNotificationCount,
       activities,
+      auditLogs,
+      settings,
+      reconciliation,
       createMember,
       updateMember,
       toggleMemberStatus,
@@ -1825,9 +2429,11 @@ export function DashboardProvider({ children }) {
       queueMockReminder,
       markNotificationRead,
       markAllNotificationsRead,
+      updateSettings,
     }),
     [
       activities,
+      auditLogs,
       admin,
       allObligations,
       allocations,
@@ -1869,12 +2475,14 @@ export function DashboardProvider({ children }) {
       payouts,
       queueMockReminder,
       queueNotification,
+      reconciliation,
       recordPayment,
       removeMemberFromGroup,
       retryNotification,
       retryPayout,
       reverseTransaction,
       schedules,
+      settings,
       simulateNotificationState,
       toggleMemberStatus,
       transactions,
@@ -1882,6 +2490,7 @@ export function DashboardProvider({ children }) {
       updateAuctionDraft,
       updateGroup,
       updateMember,
+      updateSettings,
     ]
   );
 

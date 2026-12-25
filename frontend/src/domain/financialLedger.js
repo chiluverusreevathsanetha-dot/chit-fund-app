@@ -518,16 +518,26 @@ export function previewInitialPaymentObligations({
 }
 
 /**
- * Generate a unique sequential receipt number (e.g., RCPT-2612-049).
+ * Generate a unique sequential receipt number (e.g., RCPT-2612-049 or custom prefix).
  */
-export function generateReceiptNumber(existingTransactions = [], paymentDate = '2026-12-20') {
+export function generateReceiptNumber(
+  existingTransactions = [],
+  paymentDate = '2026-12-20',
+  receiptPrefix = 'RCPT'
+) {
   const yy = String(paymentDate).slice(2, 4) || '26';
   const mm = String(paymentDate).slice(5, 7) || '12';
-  const prefix = `RCPT-${yy}${mm}-`;
+  const cleanPrefix =
+    String(receiptPrefix || 'RCPT')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 8) || 'RCPT';
+  const prefix = `${cleanPrefix}-${yy}${mm}-`;
 
   const maxSeq = existingTransactions.reduce((max, t) => {
-    if (!t.receiptNumber || !t.receiptNumber.startsWith('RCPT-')) return max;
-    const parts = t.receiptNumber.split('-');
+    if (!t.receiptNumber || t.transactionType !== 'receipt') return max;
+    const parts = String(t.receiptNumber).split('-');
     const seq = Number(parts[parts.length - 1]);
     return Number.isFinite(seq) ? Math.max(max, seq) : max;
   }, 48);
@@ -661,6 +671,7 @@ export function processPaymentTransaction({
   obligations = [],
   processedIdempotencyKeys = new Set(),
   referenceDate,
+  receiptPrefix = 'RCPT',
   nowIso = new Date().toISOString(),
 }) {
   const hydratedMap = new Map();
@@ -694,7 +705,7 @@ export function processPaymentTransaction({
     }, 9048) + 1;
 
   const txnId = `TXN-${nextSeq}`;
-  const receiptNumber = generateReceiptNumber(existingTransactions, paymentDate);
+  const receiptNumber = generateReceiptNumber(existingTransactions, paymentDate, receiptPrefix);
   const firstOb = hydratedMap.get(allocationsInput[0].obligationId);
   const uniqueGroups = Array.from(
     new Set(allocationsInput.map((a) => hydratedMap.get(a.obligationId)?.groupName).filter(Boolean))

@@ -8,6 +8,7 @@ export const Input = forwardRef(function Input(
     error,
     leftAdornment,
     rightAdornment,
+    leftIcon: LeftIcon,
     id: providedId,
     className,
     containerClassName,
@@ -21,6 +22,10 @@ export const Input = forwardRef(function Input(
   const errorId = error ? `${inputId}-error` : undefined;
   const hintId = !error && hint ? `${inputId}-hint` : undefined;
 
+  const iconNode =
+    leftAdornment ||
+    (LeftIcon ? <LeftIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> : null);
+
   return (
     <div className={cn('flex flex-col gap-1.5', containerClassName)}>
       {label ? (
@@ -31,9 +36,9 @@ export const Input = forwardRef(function Input(
       ) : null}
 
       <div className="relative flex items-center">
-        {leftAdornment ? (
+        {iconNode ? (
           <span className="pointer-events-none absolute left-3 flex items-center text-sm text-ink-secondary">
-            {leftAdornment}
+            {iconNode}
           </span>
         ) : null}
 
@@ -48,7 +53,7 @@ export const Input = forwardRef(function Input(
             error
               ? 'border-status-danger focus:border-status-danger focus:ring-status-danger/20'
               : 'border-border hover:border-border-strong focus:border-brand focus:ring-brand/20',
-            leftAdornment ? 'pl-8' : '',
+            iconNode ? 'pl-8' : '',
             rightAdornment ? 'pr-8' : '',
             'disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-secondary',
             className

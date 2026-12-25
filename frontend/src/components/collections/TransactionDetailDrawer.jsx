@@ -9,6 +9,7 @@ export function TransactionDetailDrawer({
   transactions = [],
   allocations = [],
   obligations = [],
+  auditLogs = [],
   onRecordFollowUp,
   onOpenReceipt,
   onOpenReversal,
@@ -34,6 +35,14 @@ export function TransactionDetailDrawer({
       : null;
 
   const obMap = new Map(obligations.map((o) => [o.id, o]));
+
+  const relatedAuditLogs = auditLogs.filter(
+    (log) =>
+      log.entityId === transaction.id ||
+      (log.relatedIds || []).includes(transaction.id) ||
+      (reversalTxn &&
+        (log.entityId === reversalTxn.id || (log.relatedIds || []).includes(reversalTxn.id)))
+  );
 
   // Find first related obligation with remaining balance for quick follow-up
   const openLinkedOb = linkedAllocations
@@ -208,6 +217,28 @@ export function TransactionDetailDrawer({
             <p className="mt-1.5 rounded-control border border-border bg-canvas px-3.5 py-2.5 text-[13px] leading-5 text-ink-primary">
               {transaction.notes}
             </p>
+          </div>
+        ) : null}
+
+        {relatedAuditLogs.length > 0 ? (
+          <div>
+            <h3 className="text-xs font-semibold text-ink-secondary">
+              Audit trail ({relatedAuditLogs.length})
+            </h3>
+            <ul className="mt-2 divide-y divide-border rounded-card border border-border bg-surface text-xs">
+              {relatedAuditLogs.map((log) => (
+                <li key={log.id} className="px-4 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-ink-primary">{log.action}</span>
+                    <span className="font-mono text-[11px] text-ink-secondary">{log.id}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-ink-secondary">
+                    {log.actor} · {formatDate(log.timestamp)}
+                    {log.reason ? ` · Reason: ${log.reason}` : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
           </div>
         ) : null}
 
